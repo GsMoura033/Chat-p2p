@@ -116,7 +116,9 @@ function request(type, data, timeout = 5000) {
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1024,
-    height: 720,
+    height: 760,
+    minWidth: 640,
+    minHeight: 520,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -134,14 +136,22 @@ function createWindow() {
 
 ipcMain.handle("daemon:info", () => daemonInfo ?? (daemonError ? fail(daemonError) : ready));
 ipcMain.handle("peer:connect", (_, addr) => request("peer:connect", { addr }, 12000));
-ipcMain.handle("call:ice", () => {
+ipcMain.handle("call:ice", (_, inviteMode) => {
   try {
-    return { config: iceConfiguration() };
+    return { config: iceConfiguration(process.env, inviteMode === true ? "stun:stun.l.google.com:19302" : "") };
   } catch (error) {
     return fail(error.message);
   }
 });
 ipcMain.handle("call:signal", (_, data) => request("call:signal", data, 10000));
+ipcMain.handle("invite:make", (_, data) => request("invite:make", data));
+ipcMain.handle("invite:read", (_, code) => request("invite:read", { code }));
+ipcMain.handle("invite:record", (_, data) => request("invite:record", data));
+ipcMain.handle("invite:copy", (_, code) => {
+  if (typeof code !== "string" || !/^p2p1_[A-Za-z0-9_-]{1,31995}$/.test(code)) return false;
+  clipboard.writeText(code);
+  return true;
+});
 ipcMain.handle("peers:list", () => request("peers:list"));
 ipcMain.handle("chat:history", (_, { peerId }) => request("chat:history", { peerId }));
 ipcMain.handle("contacts:list", () => request("contacts:list"));

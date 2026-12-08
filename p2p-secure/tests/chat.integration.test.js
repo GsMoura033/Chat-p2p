@@ -120,6 +120,23 @@ test("conversa direta com confirmação, histórico antigo e reconexão", { time
   assert.equal((await left.request("peer:connect", { addr: right.direct })).peerId, right.info.peerId);
   await right.next("peer:connected", data => data.peerId === originalPeerId);
 
+  const iceOffer = {
+    kind: "offer",
+    id: randomUUID(),
+    expires: Date.now() + 60000,
+    sdp: "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n",
+  };
+  const { code } = await left.request("invite:make", iceOffer);
+  const verified = await right.request("invite:read", { code });
+  assert.equal(verified.invite.peerId, originalPeerId);
+  assert.equal(verified.invite.sdp, iceOffer.sdp);
+  assert.match((await left.request("invite:read", { code })).error, /neste dispositivo/);
+  const altered = JSON.parse(Buffer.from(code.slice(5), "base64url").toString("utf8"));
+  altered.expires += 10;
+  const forged = "p2p1_" + Buffer.from(JSON.stringify(altered)).toString("base64url");
+  assert.match((await right.request("invite:read", { code: forged })).error, /assinatura/);
+  assert.match((await left.request("invite:make", { ...iceOffer, expires: Date.now() - 1 })).error, /expirou/);
+
   const callId = randomUUID();
   const invite = { type: "invite", id: callId, mode: "video" };
   assert.deepEqual(await left.request("call:signal", { peerId: right.info.peerId, event: invite }), { ok: true });

@@ -60,4 +60,4 @@ async function createLibp2pNode({ dataDir = DATA_DIR, relayServer = false, liste
   });
 }
 
-module.exports = { createLibp2pNode };
+module.exports = { createLibp2pNode, loadPrivateKey };
