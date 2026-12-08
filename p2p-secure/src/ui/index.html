@@ -14,7 +14,7 @@
       <div id="my-info">
         <div class="label">Meu PeerID</div>
         <div id="peer-id-display">Carregando...</div>
-        <div id="my-addrs"></div>
+        <div id="my-addrs" aria-label="Copiar endereço para compartilhar"></div>
       </div>
 
       <div id="connect-form">
@@ -22,11 +22,11 @@
         <textarea id="peer-addr"
                   placeholder="/ip4/192.168.x.x/tcp/PORT/p2p/12D3KooW..."
                   rows="3"></textarea>
-        <button id="btn-connect">Conectar</button>
+        <button id="btn-connect" disabled>Conectar</button>
       </div>
 
       <div id="peers-section">
-        <h3>Peers Conectados</h3>
+        <h3>Contatos</h3>
         <div id="peers-list">
           <div class="empty-peers">Nenhum peer conectado</div>
         </div>
@@ -62,7 +62,7 @@
       <div id="input-area">
         <input type="text" id="message-input"
                placeholder="Digite uma mensagem..."
-               disabled autocomplete="off" />
+               disabled maxlength="4096" autocomplete="off" />
         <button id="btn-send" disabled>Enviar</button>
       </div>
     </div>
@@ -82,8 +82,8 @@
       <img id="fp-qr" alt="QR Code do fingerprint" width="200" height="200" class="hidden" />
       <div id="fp-text" aria-label="Fingerprint de seguranca"></div>
       <p class="fp-instructions">
-        Compare este codigo com seu contato <strong>pessoalmente</strong> ou por outro canal confiavel.<br>
-        Se os codigos coincidirem, a conexao e autentica - sem MITM.
+        Compare este código com seu contato <strong>pessoalmente</strong> ou por outro canal confiável.<br>
+        Se os códigos coincidirem, vocês estão vendo o mesmo par de identidades.
       </p>
       <button id="fp-close">Fechar</button>
     </div>

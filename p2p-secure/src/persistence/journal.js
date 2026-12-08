@@ -16,10 +16,9 @@
 
 const fs   = require("node:fs");
 const path = require("node:path");
-const os   = require("node:os");
 const { randomUUID } = require("node:crypto");
 
-const DATA_DIR     = path.join(os.homedir(), ".p2p-secure");
+const { DATA_DIR } = require("../config/paths.js");
 const JOURNAL_FILE = path.join(DATA_DIR, "journal.log");
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });

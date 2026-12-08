@@ -18,7 +18,7 @@
 "use strict";
 
 const sodium             = require("libsodium-wrappers");
-const { secureRandomBytes, randomInt } = require("../crypto/rng.js");
+const { randomInt } = require("../crypto/rng.js");
 const { zeroizeAll }     = require("../crypto/memory.js");
 
 /** Delay aleatório 10–60ms para mitigar timing side-channel em keygen */

@@ -58,7 +58,7 @@ async function loadIdentity() {
     const meta = JSON.parse(fs.readFileSync(IDENTITY_FILE, "utf8"));
     const deviceSecret = _loadDeviceSecret();
 
-    const { masterKey, salt: _s } = await deriveMasterKey(
+    const { masterKey } = await deriveMasterKey(
       deviceSecret.toString("hex"),
       Buffer.from(meta.salt, "hex"),
     );

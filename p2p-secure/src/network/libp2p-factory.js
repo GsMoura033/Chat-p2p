@@ -1,125 +1,59 @@
-/**
- * src/network/libp2p-factory.js — Factory do nó libp2p
- *
- * Transports:  TCP + WebSockets (WebRTC na Etapa 3)
- * Segurança:   Noise Protocol XX — autenticação mútua + forward secrecy
- * Mux:         mplex
- * Serviços:    identify, Kad-DHT
- *
- * Porta 0 = aleatória → evita fingerprinting por porta fixa.
- * Etapa 4: chave privada do PeerID persistida em ~/.p2p-secure/libp2p.key
- * Etapa 5 adiciona: relay, anti-Sybil, rendezvous rotativo.
- */
 "use strict";
 
-const fs   = require("node:fs");
+const fs = require("node:fs");
 const path = require("node:path");
-const os   = require("node:os");
+const { DATA_DIR } = require("../config/paths.js");
+const { atomicWrite } = require("../persistence/atomic-write.js");
 
-const DATA_DIR        = path.join(os.homedir(), ".p2p-secure");
-const LIBP2P_KEY_FILE = path.join(DATA_DIR, "libp2p.key");
-const LOCK_FILE       = path.join(DATA_DIR, "daemon.lock");
-
-// Garante que o diretório de dados existe
-if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-
-/**
- * Tenta adquirir o lock de instância única.
- * Retorna true se esta instância adquiriu o lock (é a primária).
- * Retorna false se outro processo já tem o lock (instância secundária).
- */
-function _tryAcquireLock() {
-  if (fs.existsSync(LOCK_FILE)) {
-    try {
-      const pid = parseInt(fs.readFileSync(LOCK_FILE, "utf8").trim(), 10);
-      if (pid && pid !== process.pid && _isProcessAlive(pid)) {
-        console.log(`[Factory] Outra inst\u00e2ncia ativa (PID ${pid}) \u2014 usando chave ef\u00eamera`);
-        return false; // outra instância está rodando
-      }
-    } catch { /* lock corrompido — sobrescrever */ }
-  }
-  fs.writeFileSync(LOCK_FILE, String(process.pid), { mode: 0o600 });
-  process.on("exit", () => { try { fs.unlinkSync(LOCK_FILE); } catch {} });
-  return true;
-}
-
-function _isProcessAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true; // sem erro = processo existe
-  } catch (e) {
-    return e.code === "EPERM"; // EPERM = existe mas sem permissão; ESRCH = não existe
-  }
-}
-
-/**
- * Carrega ou gera o keypair Ed25519 de identidade libp2p.
- * Instância primária: usa chave persistida em LIBP2P_KEY_FILE (PeerID estável).
- * Instância secundária (outro processo já tem o lock): chave efêmera (PeerID único).
- */
-async function _loadOrCreateLibp2pKey() {
+async function loadPrivateKey(dataDir) {
   const { generateKeyPair, privateKeyFromProtobuf, privateKeyToProtobuf } = await import("@libp2p/crypto/keys");
+  const file = path.join(dataDir, "libp2p.key");
 
-  const isPrimary = _tryAcquireLock();
-
-  if (isPrimary && fs.existsSync(LIBP2P_KEY_FILE)) {
+  if (fs.existsSync(file)) {
     try {
-      const raw = fs.readFileSync(LIBP2P_KEY_FILE);
-      const key = privateKeyFromProtobuf(raw);
-      console.log("[Factory] Chave libp2p carregada do disco ✓");
-      return key;
-    } catch (err) {
-      console.warn("[Factory] Falha ao carregar chave libp2p — gerando nova:", err.message);
+      return privateKeyFromProtobuf(fs.readFileSync(file));
+    } catch (error) {
+      throw new Error("Não foi possível ler libp2p.key. Restaure a chave para manter seu PeerID.", { cause: error });
     }
   }
-
-  // Primeira execução, arquivo corrompido, ou instância secundária — gerar nova chave
-  const key = await generateKeyPair("Ed25519");
-
-  if (isPrimary) {
-    const proto = privateKeyToProtobuf(key);
-    fs.writeFileSync(LIBP2P_KEY_FILE, proto, { mode: 0o600 });
-    console.log("[Factory] Nova chave libp2p gerada e salva ✓");
-  } else {
-    console.log("[Factory] Chave efêmera gerada (instância secundária) ✓");
-  }
-
-  return key;
+  const privateKey = await generateKeyPair("Ed25519");
+  atomicWrite(file, privateKeyToProtobuf(privateKey));
+  return privateKey;
 }
 
-// libp2p v3+ é ESM-only — usa dynamic import para compatibilidade com CJS
-async function createLibp2pNode() {
-  const privateKey = await _loadOrCreateLibp2pKey();
-
+async function createLibp2pNode({ dataDir = DATA_DIR, relayServer = false, listen, announce = [] } = {}) {
   const { createLibp2p } = await import("libp2p");
-  const { tcp }          = await import("@libp2p/tcp");
-  const { webSockets }   = await import("@libp2p/websockets");
-  const { noise }        = await import("@libp2p/noise");
-  const { mplex }        = await import("@libp2p/mplex");
-  const { identify }     = await import("@libp2p/identify");
-  const { kadDHT }       = await import("@libp2p/kad-dht");
-  const { ping }         = await import("@libp2p/ping");
+  const { FaultTolerance } = await import("@libp2p/interface");
+  const { tcp } = await import("@libp2p/tcp");
+  const { webSockets } = await import("@libp2p/websockets");
+  const { noise } = await import("@libp2p/noise");
+  const { yamux } = await import("@libp2p/yamux");
+  const { identify } = await import("@libp2p/identify");
+  const { circuitRelayTransport, circuitRelayServer } = await import("@libp2p/circuit-relay-v2");
 
+  const relayAddr = !relayServer && process.env.P2P_RELAY_ADDR?.trim();
+  const listenAddrs = listen ?? ["/ip4/0.0.0.0/tcp/0", "/ip4/0.0.0.0/tcp/0/ws"];
   return createLibp2p({
-    privateKey,
+    start: false,
+    privateKey: await loadPrivateKey(dataDir),
     addresses: {
-      listen: [
-        "/ip4/0.0.0.0/tcp/0",
-        "/ip4/0.0.0.0/tcp/0/ws",
-      ],
+      listen: relayAddr ? [...listenAddrs, relayAddr + "/p2p-circuit"] : listenAddrs,
+      announce,
     },
-    transports:           [tcp(), webSockets()],
-    connectionEncrypters: [noise()],   // Noise XX — autenticado + confidencial
-    streamMuxers:         [mplex()],
+    // Um relay opcional indisponível não deve impedir conexões locais.
+    transportManager: { faultTolerance: relayAddr ? FaultTolerance.NO_FATAL : FaultTolerance.FATAL_ALL },
+    transports: relayServer ? [tcp()] : [tcp(), webSockets(), circuitRelayTransport({ listenTimeout: 6000 })],
+    connectionEncrypters: [noise()],
+    streamMuxers: [yamux()],
     services: {
       identify: identify(),
-      ping:     ping(),
-      dht:      kadDHT({ clientMode: false }),
+      ...(relayServer && {
+        relay: circuitRelayServer({
+          reservations: { defaultDurationLimit: 15 * 60 * 1000, defaultDataLimit: 16n * 1024n * 1024n },
+        }),
+      }),
     },
-    connectionManager: {
-      maxConnections: 50,
-      minConnections: 2,
-    },
+    connectionManager: { maxConnections: 50 },
   });
 }
 

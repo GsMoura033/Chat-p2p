@@ -1,22 +1,12 @@
 /**
- * src/crypto/storage.js — Argon2id + chaves efêmeras por arquivo
- *
- * Design de Secure Deletion (correto para SSD/NVMe):
- *   Cada arquivo tem sua própria chave efêmera derivada da masterKey.
- *   "Apagar" = destruir a chave efêmera.
- *   Dados continuam no disco mas são CRIPTOGRAFICAMENTE IRRECUPERÁVEIS.
- *   (Overwrite físico não funciona em SSD por causa de wear leveling.)
- *
- *   masterKey = Argon2id(senha, salt)
- *   fileKey   = KDF(masterKey, subkeyId derivado do fileId UUID)
- *   ciphertext = XSalsa20-Poly1305(plaintext, fileKey, nonce)
+ * Cifra arquivos locais com Argon2id e XSalsa20-Poly1305.
+ * O formato preserva a derivação usada pelos históricos existentes.
  */
 "use strict";
 
 const argon2              = require("argon2");
 const sodium              = require("libsodium-wrappers");
-const { secureRandomBytes } = require("./rng.js");
-const { zeroize }         = require("./memory.js");
+const { randomBytes }     = require("node:crypto");
 
 // Parâmetros Argon2id — OWASP recomendado para armazenamento de senha
 const ARGON2_OPTS = {
@@ -37,7 +27,7 @@ const ARGON2_OPTS = {
 async function deriveMasterKey(password, salt = null) {
   await sodium.ready;
   // 32 bytes = 256-bit salt (crypto_pwhash_SALTBYTES é 16 mas usamos 32 por margem)
-  const usedSalt  = salt ?? secureRandomBytes(32);
+  const usedSalt  = salt ?? randomBytes(32);
   const masterKey = await argon2.hash(password, { ...ARGON2_OPTS, salt: usedSalt });
   return { masterKey, salt: usedSalt };
 }
@@ -51,8 +41,7 @@ async function deriveMasterKey(password, salt = null) {
  */
 async function deriveFileKey(masterKey, fileId) {
   await sodium.ready;
-  // Deriva subkey_id único a partir do UUID — collision impossível com UUIDs únicos
-  // Usa módulo 2^31 para caber no domínio do KDF (subkey_id positivo de 64 bits)
+  // Preserva a conversão de fileId para subkey_id dos arquivos antigos.
   const subkeyId = parseInt(fileId.replace(/-/g, "").slice(0, 8), 16) % 2147483648;
   return sodium.crypto_kdf_derive_from_key(32, subkeyId, "filekdfx", masterKey);
 }
@@ -65,7 +54,7 @@ async function deriveFileKey(masterKey, fileId) {
  */
 async function encryptWithKey(plaintext, key) {
   await sodium.ready;
-  const nonce      = secureRandomBytes(sodium.crypto_secretbox_NONCEBYTES);
+  const nonce      = randomBytes(sodium.crypto_secretbox_NONCEBYTES);
   const ciphertext = sodium.crypto_secretbox_easy(plaintext, nonce, key);
   return { ciphertext: Buffer.from(ciphertext), nonce: Buffer.from(nonce) };
 }

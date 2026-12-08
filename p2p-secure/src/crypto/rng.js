@@ -19,7 +19,6 @@ const HEALTH_BYTES       = 1024;
 const RESEED_INTERVAL_MS = 30 * 60 * 1000; // 30 minutos
 
 let _healthy  = false;
-let _lastSeed = null;
 
 /** Teste estatístico básico — detecta falhas catastróficas de entropia */
 function _basicEntropyCheck(buf) {
@@ -45,7 +44,6 @@ function healthCheck() {
     throw new Error("[RNG] Health check falhou: entropia anômala. Geração de chaves bloqueada.");
 
   _healthy  = true;
-  _lastSeed = Date.now();
   console.log("[RNG] Health check OK ✓");
 }
 

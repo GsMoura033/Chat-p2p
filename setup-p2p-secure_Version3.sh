@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-#  P2P Secure Chat v7 — Setup Completo (Version 3 — Otimizado)
+# Setup histórico da versão 0.1. Para instalar a versão atual, veja README.md.
+
 #
 #  Uso:
 #    chmod +x setup-p2p-secure_Version3.sh

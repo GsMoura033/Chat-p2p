@@ -1,198 +1,120 @@
 "use strict";
 
-/**
- * src/persistence/chat-store.js — Histórico de chat criptografado por peer
- *
- * Cada peer tem seu próprio arquivo de histórico:
- *   ~/.p2p-secure/chats/<peerIdHex8>.enc
- *
- * Formato em disco:
- *   { fileId, salt, nonce, ciphertext }  → JSON array de mensagens
- *
- * Proteção:
- *   - Mesmo esquema da identity-store: Argon2id(deviceSecret) → fileKey
- *   - Uma fileKey por arquivo de chat (por peer)
- *   - Deletar conversa = zeroizar fileKey → dados irrecuperáveis
- *
- * Limitação intencional: máximo de MAX_MESSAGES por peer em memória.
- * Mensagens mais antigas são truncadas (não paginação por ora).
- */
-
-const fs   = require("node:fs");
+const fs = require("node:fs");
 const path = require("node:path");
-const os   = require("node:os");
-const { randomUUID }    = require("node:crypto");
-const { secureRandomBytes } = require("../crypto/rng.js");
+const { randomUUID } = require("node:crypto");
+const { DATA_DIR } = require("../config/paths.js");
 const { deriveMasterKey, deriveFileKey, encryptWithKey, decryptWithKey } = require("../crypto/storage.js");
-const { registerFileKey, getFileKey, secureDelete } = require("./deletion.js");
 const { zeroize } = require("../crypto/memory.js");
+const { atomicWrite } = require("./atomic-write.js");
+const { readDeviceSecret, createDeviceSecret } = require("./device-secret.js");
 
-const DATA_DIR    = path.join(os.homedir(), ".p2p-secure");
-const CHATS_DIR   = path.join(DATA_DIR, "chats");
-const DEVICE_KEY_FILE = path.join(DATA_DIR, "device.key");
+const CHATS_DIR = path.join(DATA_DIR, "chats");
 const MAX_MESSAGES = 500;
+const cache = new Map();
+const pending = new Map();
 
-if (!fs.existsSync(CHATS_DIR)) fs.mkdirSync(CHATS_DIR, { recursive: true, mode: 0o700 });
-
-// Cache em memória: Map<peerId string, Message[]>
-const _cache   = new Map();
-// Map de fileId por peer (para derivar fileKey)
-const _fileMeta = new Map(); // peerId → { fileId, salt }
-
-function _deviceSecret() {
-  if (fs.existsSync(DEVICE_KEY_FILE)) {
-    const buf = fs.readFileSync(DEVICE_KEY_FILE);
-    if (buf.length === 32) return buf;
-  }
-  // Fallback: identity-store já criou, mas se não existir:
-  const s = Buffer.from(secureRandomBytes(32));
-  fs.writeFileSync(DEVICE_KEY_FILE, s, { mode: 0o600 });
-  return s;
+function chatFiles(peerId) {
+  // Manter os nomes usados pela versão 0.1 para ler os históricos existentes.
+  if (!/^[a-zA-Z0-9]{16,128}$/.test(peerId)) throw new Error("PeerID inválido.");
+  const base = path.join(CHATS_DIR, peerId.slice(-16));
+  return { chat: base + ".enc", meta: base + ".meta" };
 }
 
-function _chatFile(peerId) {
-  // Usa últimos 16 chars do peerId como nome de arquivo (não expõe PeerId completo)
-  const safe = peerId.replace(/[^a-zA-Z0-9]/g, "").slice(-16);
-  return path.join(CHATS_DIR, `${safe}.enc`);
+function inOrder(peerId, action) {
+  const previous = pending.get(peerId) ?? Promise.resolve();
+  const operation = previous.catch(() => {}).then(action);
+  pending.set(peerId, operation);
+  return operation.finally(() => {
+    if (pending.get(peerId) === operation) pending.delete(peerId);
+  });
 }
 
-function _metaFile(peerId) {
-  const safe = peerId.replace(/[^a-zA-Z0-9]/g, "").slice(-16);
-  return path.join(CHATS_DIR, `${safe}.meta`);
-}
-
-// ── Load ──────────────────────────────────────────────────────────────────
-
-/**
- * Carrega histórico de chat de um peer do disco.
- * @param {string} peerId
- * @returns {object[]} array de mensagens (pode ser vazio)
- */
-async function loadHistory(peerId) {
-  if (_cache.has(peerId)) return _cache.get(peerId);
-
-  const metaPath = _metaFile(peerId);
-  const chatPath = _chatFile(peerId);
-
-  if (!fs.existsSync(metaPath) || !fs.existsSync(chatPath)) {
-    _cache.set(peerId, []);
-    return [];
-  }
-
+async function keyFor(meta, deviceSecret) {
   try {
-    const meta   = JSON.parse(fs.readFileSync(metaPath, "utf8"));
-    const secret = _deviceSecret();
-
-    const { masterKey } = await deriveMasterKey(secret.toString("hex"), Buffer.from(meta.salt, "hex"));
-    const fileKey = await deriveFileKey(masterKey, meta.fileId);
-    zeroize(masterKey);
-
-    // Registra no keystore (para deleção segura futura)
-    registerFileKey(meta.fileId, fileKey);
-    _fileMeta.set(peerId, meta);
-
-    const enc   = JSON.parse(fs.readFileSync(chatPath, "utf8"));
-    const plain = await decryptWithKey(
-      Buffer.from(enc.ciphertext, "hex"),
-      Buffer.from(enc.nonce, "hex"),
-      fileKey,
-      // NÃO zeroiza fileKey aqui — ainda precisamos dela para salvar
+    const { masterKey, salt } = await deriveMasterKey(
+      deviceSecret.toString("hex"),
+      meta ? Buffer.from(meta.salt, "hex") : null,
     );
-
-    const messages = JSON.parse(plain.toString("utf8"));
-    _cache.set(peerId, messages);
-    console.log(`[ChatStore] ${messages.length} mensagens carregadas para ${peerId.slice(-8)}`);
-    return messages;
-  } catch (err) {
-    console.error(`[ChatStore] Falha ao carregar histórico de ${peerId.slice(-8)}:`, err.message);
-    _cache.set(peerId, []);
-    return [];
+    try {
+      const fileId = meta?.fileId ?? randomUUID();
+      const key = await deriveFileKey(masterKey, fileId);
+      return { key, meta: { fileId, salt: Buffer.from(salt).toString("hex") } };
+    } finally {
+      zeroize(masterKey);
+    }
+  } finally {
+    zeroize(deviceSecret);
   }
 }
 
-// ── Save ──────────────────────────────────────────────────────────────────
+async function openHistory(peerId, files) {
+  if (cache.has(peerId)) return cache.get(peerId);
+  if (!fs.existsSync(files.chat)) return { messages: [], key: null };
 
-/**
- * Adiciona mensagem ao histórico e persiste em disco.
- * @param {string} peerId
- * @param {{ from: string, text: string, ts: number, encrypted: boolean }} msg
- */
-async function appendMessage(peerId, msg) {
-  if (!_cache.has(peerId)) _cache.set(peerId, []);
-  const history = _cache.get(peerId);
-
-  history.push(msg);
-  // Truncar se exceder limite
-  if (history.length > MAX_MESSAGES) history.splice(0, history.length - MAX_MESSAGES);
-
-  await _persist(peerId, history);
+  const encrypted = JSON.parse(fs.readFileSync(files.chat, "utf8"));
+  // Arquivos novos guardam a chave derivável e o conteúdo no mesmo envelope.
+  const meta = encrypted.meta ?? JSON.parse(fs.readFileSync(files.meta, "utf8"));
+  const { key } = await keyFor(meta, readDeviceSecret());
+  try {
+    const plain = await decryptWithKey(
+      Buffer.from(encrypted.ciphertext, "hex"),
+      Buffer.from(encrypted.nonce, "hex"),
+      key,
+    );
+    try {
+      const messages = JSON.parse(plain.toString("utf8"));
+      if (!Array.isArray(messages)) throw new Error("Histórico inválido.");
+      const history = { messages, key, meta };
+      cache.set(peerId, history);
+      return history;
+    } finally {
+      zeroize(plain);
+    }
+  } catch (error) {
+    zeroize(key);
+    throw error;
+  }
 }
 
-async function _persist(peerId, messages) {
-  try {
-    const secret = _deviceSecret();
-    let meta     = _fileMeta.get(peerId);
-    let fileKey;
+function loadHistory(peerId) {
+  return inOrder(peerId, async () => (await openHistory(peerId, chatFiles(peerId))).messages);
+}
 
-    if (!meta) {
-      // Primeiro save para este peer — gerar fileId e salt
-      const fileId = randomUUID();
-      const { masterKey, salt } = await deriveMasterKey(secret.toString("hex"));
-      fileKey = await deriveFileKey(masterKey, fileId);
-      zeroize(masterKey);
-      meta = { fileId, salt: salt.toString("hex") };
-      _fileMeta.set(peerId, meta);
-      registerFileKey(fileId, fileKey);
-      fs.writeFileSync(_metaFile(peerId), JSON.stringify(meta), { mode: 0o600 });
-    } else {
-      fileKey = getFileKey(meta.fileId);
-      if (!fileKey) {
-        // fileKey foi perdida (ex: restart sem carregar) — recarregar
-        const { masterKey } = await deriveMasterKey(secret.toString("hex"), Buffer.from(meta.salt, "hex"));
-        fileKey = await deriveFileKey(masterKey, meta.fileId);
-        zeroize(masterKey);
-        registerFileKey(meta.fileId, fileKey);
-      }
+function appendMessage(peerId, message) {
+  return inOrder(peerId, async () => {
+    const files = chatFiles(peerId);
+    const history = await openHistory(peerId, files);
+    if (message.id && history.messages.some(item => item.id === message.id && item.from === message.from)) {
+      return false;
     }
 
+    const { key, meta } = history.key ? history : await keyFor(null, createDeviceSecret());
+    const messages = [...history.messages.slice(1 - MAX_MESSAGES), message];
     const plain = Buffer.from(JSON.stringify(messages), "utf8");
-    const { ciphertext, nonce } = await encryptWithKey(plain, fileKey);
-    // NÃO zeroiza fileKey — precisa dela para próxima escrita
-
-    const enc = { nonce: nonce.toString("hex"), ciphertext: ciphertext.toString("hex") };
-    fs.writeFileSync(_chatFile(peerId), JSON.stringify(enc), { mode: 0o600 });
-  } catch (err) {
-    console.error(`[ChatStore] Falha ao persistir histórico de ${peerId.slice(-8)}:`, err.message);
-  }
+    try {
+      const { nonce, ciphertext } = await encryptWithKey(plain, key);
+      fs.mkdirSync(CHATS_DIR, { recursive: true, mode: 0o700 });
+      atomicWrite(files.chat, JSON.stringify({
+        meta,
+        nonce: nonce.toString("hex"),
+        ciphertext: ciphertext.toString("hex"),
+      }));
+      cache.set(peerId, { messages, key, meta });
+      return true;
+    } catch (error) {
+      if (!history.key) zeroize(key);
+      throw error;
+    } finally {
+      zeroize(plain);
+    }
+  });
 }
 
-// ── Delete ────────────────────────────────────────────────────────────────
-
-/**
- * Apaga toda a conversa com um peer (destruição criptográfica + remoção de arquivo).
- * @param {string} peerId
- */
-function deleteHistory(peerId) {
-  const meta = _fileMeta.get(peerId);
-  if (meta) secureDelete(meta.fileId);
-  _fileMeta.delete(peerId);
-  _cache.delete(peerId);
-  try { fs.unlinkSync(_chatFile(peerId)); } catch { /* já não existe */ }
-  try { fs.unlinkSync(_metaFile(peerId)); } catch { /* já não existe */ }
-  console.log(`[ChatStore] Histórico de ${peerId.slice(-8)} apagado ✓`);
+async function clearHistoryCache() {
+  await Promise.allSettled(pending.values());
+  for (const history of cache.values()) zeroize(history.key);
+  cache.clear();
 }
 
-/**
- * Retorna IDs de peers que têm histórico salvo em disco.
- * (Baseado nos arquivos .meta existentes — não contém PeerId completo,
- *  apenas o sufixo, o que é intencional para privacidade.)
- */
-function listStoredPeers() {
-  try {
-    return fs.readdirSync(CHATS_DIR)
-      .filter(f => f.endsWith(".meta"))
-      .map(f => f.replace(".meta", ""));
-  } catch { return []; }
-}
-
-module.exports = { loadHistory, appendMessage, deleteHistory, listStoredPeers };
+module.exports = { loadHistory, appendMessage, clearHistoryCache };

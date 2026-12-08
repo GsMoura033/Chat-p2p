@@ -1,232 +1,71 @@
 # P2P Secure Chat
 
-Chat peer-to-peer com criptografia ponta a ponta (E2E), sem servidor central. Construído com Electron, libp2p e protocolos inspirados no Signal (X3DH + Double Ratchet).
-
-**Repositório:** [github.com/guguinhatoop22/Chat-p2p](https://github.com/guguinhatoop22/Chat-p2p)
-
----
-
-## Visão geral
-
-O P2P Secure Chat conecta usuários diretamente entre si — não há servidor de mensagens no meio. Cada instalação roda um **daemon de rede** isolado do processo gráfico (Electron), de modo que comprometer a interface não expõe automaticamente as chaves criptográficas.
-
-```
-┌─────────────────┐     IPC      ┌──────────────────┐     libp2p     ┌─────────────┐
-│  Electron UI    │ ◄──────────► │  Node Daemon     │ ◄────────────► │  Outro peer │
-│  (renderer)     │              │  (node.js)       │                │             │
-└─────────────────┘              └──────────────────┘                └─────────────┘
-                                         │
-                                         ├── X3DH + Double Ratchet (E2E)
-                                         ├── SQLite (histórico, contatos)
-                                         └── ~/.p2p-secure/ (chaves cifradas)
-```
-
----
-
-## Funcionalidades
-
-| Recurso | Status |
-|---------|--------|
-| Mensagens E2E criptografadas (X3DH + Double Ratchet) | ✅ Etapa 3 |
-| Rede P2P via libp2p (TCP, WebSockets, DHT, Noise) | ✅ |
-| Handshake automático ao conectar peers | ✅ |
-| Identidade persistente com chaves cifradas (Argon2id) | ✅ |
-| QR Code para compartilhar PeerID / multiaddr | ✅ |
-| Histórico de chat local (SQLite) | ✅ |
-| Múltiplas instâncias para teste local | ✅ |
-| Roteamento onion (cells, encrypt) | 🔧 Em desenvolvimento |
-| WebRTC / relay / anti-Sybil | 📋 Planejado (Etapas 4–5) |
-
----
-
-## Requisitos
-
-- **Node.js** ≥ 20
-- **npm** ≥ 10
-- **Git**
-- Windows, Linux ou macOS
-
-Ferramentas nativas necessárias para compilar dependências (`argon2`, `better-sqlite3`):
-
-| SO | Pacotes |
-|----|---------|
-| Windows | [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) com workload "Desktop development with C++" |
-| Linux (Debian/Ubuntu) | `build-essential python3` |
-| macOS | Xcode Command Line Tools (`xcode-select --install`) |
-
----
+Chat desktop para duas pessoas. O Electron roda a interface e um worker gerencia as conexões libp2p. Cada mensagem viaja por uma conexão Noise autenticada pelo PeerID do destino, inclusive quando passa por um relay.
 
 ## Instalação
 
-### Opção 1 — Manual (recomendado)
+Use Node.js 22 ou mais recente e npm. O módulo nativo `argon2` usa binários pré-compilados quando disponíveis. Nas demais plataformas, instale as ferramentas do `node-gyp` antes do `npm ci`.
 
-```bash
-git clone https://github.com/guguinhatoop22/Chat-p2p.git
+```sh
+git clone https://github.com/GsMoura033/Chat-p2p.git
 cd Chat-p2p/p2p-secure
-npm install
-```
-
-### Opção 2 — Script de setup (Linux/macOS)
-
-```bash
-chmod +x setup-p2p-secure_Version3.sh
-./setup-p2p-secure_Version3.sh
-```
-
-Flags disponíveis:
-
-| Flag | Descrição |
-|------|-----------|
-| `--force` | Sobrescreve pasta existente |
-| `--no-install` | Pula `npm install` (útil para CI) |
-
----
-
-## Uso
-
-### Iniciar o aplicativo
-
-```bash
-cd p2p-secure
+npm ci
 npm start
 ```
 
-### Apenas o daemon de rede
+## Conectar dois computadores na mesma rede
 
-```bash
-npm run start:daemon
+1. Abra o Chat P2P nos dois computadores.
+2. Em um deles, clique em um endereço **Rede local** na barra lateral para copiá-lo.
+3. Cole o endereço completo no outro app e clique em **Conectar**.
+4. Envie uma mensagem. Dois sinais de confirmação indicam que o contato recebeu e salvou a mensagem no histórico local.
+
+Para testar no mesmo computador, abra uma segunda instância com outro perfil e copie um endereço **Neste computador**. Use o mesmo diretório na próxima execução se quiser manter o PeerID e o histórico da segunda instância.
+
+```sh
+P2P_DATA_DIR="$HOME/.p2p-secure-teste" npm start
 ```
 
-### Desenvolvimento (Linux/macOS)
+No PowerShell, rode `$env:P2P_DATA_DIR = "$env:LOCALAPPDATA\P2PSecureChat-Teste"` antes de `npm start` na segunda janela.
 
-```bash
-./scripts/start-dev.sh
-```
+## Conectar entre redes diferentes
 
-### Conectar dois peers
+Se os computadores estão atrás de NAT ou firewall, use um servidor Circuit Relay v2 alcançável pelos dois. O relay encaminha o tráfego cifrado entre os peers e consegue observar metadados de conexão, como identificadores, horários e volume de tráfego.
 
-1. Abra o app em **duas máquinas** (ou duas instâncias na mesma rede local).
-2. Copie o **multiaddr** exibido na barra lateral (ex.: `/ip4/192.168.1.10/tcp/41234/p2p/12D3KooW...`).
-3. Cole no campo "Conectar a peer" da outra instância e clique **Conectar**.
-4. O handshake X3DH ocorre automaticamente; as mensagens passam a ser E2E.
+1. No servidor público, instale as dependências e execute `npm run start:relay`. Libere a entrada TCP na porta `4001` ou escolha outra com `P2P_RELAY_PORT`.
+2. Se precisar indicar o endereço público, inicie o relay com `P2P_RELAY_ANNOUNCE=/dns4/relay.seudominio.com/tcp/4001`. Você também pode usar `/ip4/IP_PUBLICO/tcp/4001`. Copie o valor `P2P_RELAY_ADDR` exibido no terminal. Ele inclui o PeerID do relay.
+3. No computador que vai **receber a conexão**, inicie o app com o endereço do relay. Exemplo para Linux e macOS:
 
-> **Dica:** peers na mesma LAN geralmente se conectam por IP local. Para redes diferentes, será necessário relay ou port forwarding (planejado nas próximas etapas).
+   ```sh
+   P2P_RELAY_ADDR='/dns4/relay.seudominio.com/tcp/4001/p2p/PEER_ID_DO_RELAY' npm start
+   ```
 
----
+   No PowerShell, defina `$env:P2P_RELAY_ADDR` com o mesmo valor antes de `npm start`.
 
-## Build
+4. No app que recebeu a configuração, copie o endereço identificado como **Relay** e envie-o ao outro contato. No outro app, cole esse endereço e clique em **Conectar**.
 
-```bash
-# Instalador Windows (.exe NSIS)
-npm run build:win
+O app oferece conversa enquanto ambos estão online. Se o circuito cair ou chegar ao limite do relay, conecte novamente usando o endereço atual do contato.
 
-# AppImage / .deb (Linux)
-npm run build
+## Atualizar da versão 0.1
 
-# Pasta descompactada (sem instalador)
-npm run build:dir
-```
+Atualize os dois computadores para o protocolo de chat 2.0. A atualização usa o PeerID existente em `libp2p.key`, lê o formato anterior do histórico e só grava o novo formato quando a conversa recebe ou envia outra mensagem. Antes de atualizar, copie o diretório de dados se quiser guardar um backup.
 
-O artefato gerado fica em `p2p-secure/dist/`.
+O perfil padrão fica em `~/.p2p-secure` no Linux e macOS e em `%USERPROFILE%\.p2p-secure` no Windows. Ele guarda `libp2p.key`, `device.key`, `contacts.json` e os arquivos de histórico cifrados em `chats/`. O histórico é cifrado com uma chave derivada do segredo local. Mantenha o perfil privado.
 
----
+Use **Verificar** em uma conversa online e compare o código exibido com o do seu contato por outro canal confiável. Os dois lados calculam o mesmo código com base no par de PeerIDs autenticados.
 
-## Scripts disponíveis
+## Desenvolvimento
 
-| Comando | Descrição |
-|---------|-----------|
-| `npm start` | Abre o app Electron |
-| `npm run start:daemon` | Inicia só o daemon P2P |
-| `npm run build:win` | Gera instalador Windows |
-| `npm test` | Executa testes Jest |
-| `npm run test:security` | Testes de segurança |
-| `npm run lint` | ESLint nos módulos `src/` |
-| `npm run lint:fix` | Corrige problemas de lint automaticamente |
+Execute os comandos em `p2p-secure/`.
 
----
+| Comando | Resultado |
+| --- | --- |
+| `npm test` | Testes de integração entre daemons e através de relay |
+| `npm run lint` | Validação do JavaScript |
+| `npm run start:daemon` | Worker de rede em modo standalone |
+| `npm run start:relay` | Relay Circuit v2 |
+| `npm run build:dir` | App empacotado em `dist/` |
+| `npm run build` | Instaladores para a plataforma atual |
+| `npm run build:win` | Instalador Windows NSIS |
 
-## Arquitetura do código
-
-```
-p2p-secure/
-├── src/
-│   ├── ui/              # Electron (main, renderer, preload)
-│   ├── network/         # Daemon libp2p, handshake, chat protocol
-│   ├── crypto/          # RNG, X3DH, Double Ratchet, storage
-│   ├── identity/        # Geração de chaves e fingerprint
-│   ├── persistence/     # SQLite, journal, recovery, secure delete
-│   ├── onion/           # Roteamento onion (em desenvolvimento)
-│   └── traffic/         # Traffic shaping
-├── assets/              # Ícones do app
-├── scripts/             # Scripts de desenvolvimento
-└── tests/               # Testes Jest (a adicionar)
-```
-
-### Módulos de segurança
-
-- **`rng.js`** — RNG com health check (chi-quadrado) e reseed a cada 30 min; bloqueia geração de chaves se falhar.
-- **`x3dh.js`** — Extended Triple Diffie-Hellman sobre Curve25519 (libsodium).
-- **`session.js`** — Double Ratchet com forward secrecy e break-in recovery.
-- **`storage.js`** — Cifragem de arquivos com Argon2id + XSalsa20-Poly1305.
-- **`memory.js`** — Zeroização de buffers sensíveis após uso.
-
-### Dados locais
-
-Todos os dados sensíveis ficam em `~/.p2p-secure/` (ou `%USERPROFILE%\.p2p-secure\` no Windows):
-
-| Arquivo | Conteúdo |
-|---------|----------|
-| `device.key` | Segredo do dispositivo (32 bytes, chmod 600) |
-| `identity.enc` | Chaves X3DH cifradas |
-| `libp2p.key` | Chave Ed25519 do PeerID libp2p |
-| `chat.db` | Histórico de mensagens (SQLite) |
-
-> **Nunca** commite arquivos de `~/.p2p-secure/` — eles estão no `.gitignore`.
-
----
-
-## Segurança
-
-- **Isolamento de processos:** daemon separado do renderer Electron.
-- **CSP rígido:** sem `eval`, sem scripts inline.
-- **`contextIsolation` + `sandbox`** no Electron.
-- **Noise Protocol XX** no transporte libp2p.
-- **Math.random() proibido** em módulos críticos (regra ESLint que quebra o build).
-- **Deniability:** MAC simétrico — receptor não pode provar autoria a terceiros.
-
-### Roadmap de segurança
-
-| Etapa | Objetivo |
-|-------|----------|
-| 3 (atual) | X3DH + Double Ratchet sobre libsodium |
-| 4 | Migrar para `@signalapp/libsignal-client` (auditado) + One-Time Pre-Keys |
-| 5 | Relay, anti-Sybil, rendezvous rotativo |
-
----
-
-## Contribuindo
-
-1. Faça um fork do repositório.
-2. Crie uma branch: `git checkout -b feature/minha-feature`
-3. Commit: `git commit -m "feat: descrição da mudança"`
-4. Push: `git push origin feature/minha-feature`
-5. Abra um Pull Request.
-
-Antes de submeter, execute:
-
-```bash
-npm run lint
-npm test
-```
-
----
-
-## Licença
-
-Projeto em desenvolvimento ativo. Licença a definir.
-
----
-
-## Autor
-
-[guguinhatoop22](https://github.com/guguinhatoop22)
+O fluxo de mensagens da versão 0.2 usa Noise do libp2p. Os módulos experimentais X3DH, Double Ratchet e onion da versão anterior permanecem no código como referência.

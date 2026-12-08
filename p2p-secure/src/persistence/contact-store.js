@@ -2,9 +2,9 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const os = require("node:os");
 
-const DATA_DIR = path.join(os.homedir(), ".p2p-secure");
+const { atomicWrite } = require("./atomic-write.js");
+const { DATA_DIR } = require("../config/paths.js");
 const CONTACTS_FILE = path.join(DATA_DIR, "contacts.json");
 const MAX_NICK_LENGTH = 40;
 
@@ -38,7 +38,7 @@ function persistContacts(contacts) {
   for (const [peerId, value] of Array.from(contacts.entries()).sort(([a], [b]) => a.localeCompare(b))) {
     data[peerId] = { nick: value.nick };
   }
-  fs.writeFileSync(CONTACTS_FILE, JSON.stringify(data, null, 2), { mode: 0o600 });
+  atomicWrite(CONTACTS_FILE, JSON.stringify(data, null, 2));
   cache = cloneContactsMap(contacts);
 }
 

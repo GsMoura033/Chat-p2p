@@ -1,12 +1,12 @@
 "use strict";
 
 const state = {
-  myPeerId: null,
   activePeer: null,
   peers: new Map(),
   contacts: new Map(),
   peerStatus: new Map(),
-  e2eSessions: new Set(),
+  ready: false,
+  connecting: false,
   chatHistory: new Map(),
   historyLoaded: new Set(),
   editingNick: false,
@@ -91,20 +91,23 @@ function applyStatusToElement(elStatus, status) {
   if (!elStatus) return;
   elStatus.className = "msg-status " + status;
   elStatus.textContent = statusIcon(status);
-  elStatus.title = status;
+  elStatus.title = {
+    sending: "Enviando",
+    sent: "Enviada, sem confirmação de entrega",
+    delivered: "Entregue",
+    failed: "Falha no envio",
+  }[status] ?? "";
 }
 
-function updateMsgStatus(id, status) {
+function updateMsgStatus(peerId, id, status) {
   if (typeof id !== "string" || !id) return;
 
-  for (const history of state.chatHistory.values()) {
-    const msg = history.find((item) => item?.id === id);
-    if (msg) msg.status = status;
-  }
+  const msg = state.chatHistory.get(peerId)?.find(item => item.from === "me" && item.id === id);
+  if (msg) msg.status = status;
+  if (peerId !== state.activePeer) return;
 
-  const elMsg = elMessages?.querySelector(`[data-msg-id="${id}"]`);
-  if (!elMsg) return;
-  applyStatusToElement(elMsg.querySelector(".msg-status"), status);
+  const elMsg = elMessages.querySelector(`.outgoing[data-msg-id="${CSS.escape(id)}"] .msg-status`);
+  applyStatusToElement(elMsg, status);
 }
 
 async function loadContacts() {
@@ -119,6 +122,7 @@ async function loadContacts() {
     }
 
     state.contacts = contacts;
+    for (const peerId of contacts.keys()) ensurePeer(peerId);
   } catch (err) {
     console.error("[Renderer] Falha ao carregar contatos:", err.message);
     state.contacts = new Map();
@@ -128,18 +132,13 @@ async function loadContacts() {
 async function loadConnectedPeers() {
   try {
     const peers = await window.secureAPI.invoke("peers:list");
-    state.peers = new Map();
-    state.peerStatus = new Map();
 
     for (const peer of Array.isArray(peers) ? peers : []) {
       if (typeof peer?.peerId !== "string") continue;
-      state.peers.set(peer.peerId, { peerId: peer.peerId, connectedAt: peer.connectedAt ?? Date.now() });
-      state.peerStatus.set(peer.peerId, "online");
+      setPeerPresence(peer.peerId, "online", peer.connectedAt);
     }
   } catch (err) {
     console.error("[Renderer] Falha ao carregar peers:", err.message);
-    state.peers = new Map();
-    state.peerStatus = new Map();
   }
 }
 
@@ -168,7 +167,7 @@ function renderPeersList() {
     return;
   }
 
-  elPeerCount.textContent = state.peers.size + " peer(s)";
+  elPeerCount.textContent = [...state.peerStatus.values()].filter(status => status === "online").length + " online";
 
   for (const [peerId] of state.peers) {
     const item = document.createElement("div");
@@ -192,14 +191,8 @@ function renderPeersList() {
 
     const statusLine = document.createElement("div");
     statusLine.className = "peer-status";
-    const isE2E = state.e2eSessions.has(peerId);
     const online = peerPresence(peerId) === "online";
-    statusLine.textContent = (online ? "online" : "offline") + (isE2E ? " | E2E ativa" : "");
-
-    const history = state.chatHistory.get(peerId);
-    if (history && history.length > 0 && peerId !== state.activePeer) {
-      statusLine.textContent += " | mensagem";
-    }
+    statusLine.textContent = online ? "Online · conexão criptografada" : "Offline";
 
     item.appendChild(titleRow);
     item.appendChild(statusLine);
@@ -212,7 +205,11 @@ function renderActivePeerHeader() {
   const peerId = state.activePeer;
   const hasActivePeer = Boolean(peerId);
 
-  elBtnVerify.classList.toggle("hidden", !hasActivePeer || !state.e2eSessions.has(peerId));
+  const canSend = state.ready && hasActivePeer && peerPresence(peerId) === "online";
+  elMessageInput.disabled = !canSend;
+  elBtnSend.disabled = !canSend;
+  elMessageInput.placeholder = hasActivePeer && !canSend ? "Contato offline" : "Digite uma mensagem…";
+  elBtnVerify.classList.toggle("hidden", !canSend);
   elBtnEditNick.classList.toggle("hidden", !hasActivePeer || state.editingNick);
   elBtnNickSave.classList.toggle("hidden", !hasActivePeer || !state.editingNick);
   elBtnNickCancel.classList.toggle("hidden", !hasActivePeer || !state.editingNick);
@@ -268,35 +265,39 @@ async function selectPeer(peerId) {
   ensurePeer(peerId);
   state.activePeer = peerId;
   state.editingNick = false;
-  elMessageInput.disabled = false;
-  elBtnSend.disabled = false;
   renderActivePeerHeader();
 
   if (!state.historyLoaded.has(peerId)) {
     state.historyLoaded.add(peerId);
     try {
-      const disk = await window.secureAPI.invoke("chat:history", { peerId });
+      const result = await window.secureAPI.invoke("chat:history", { peerId });
+      if (result?.error) throw new Error(result.error);
+      const disk = result?.messages;
       if (Array.isArray(disk) && disk.length > 0) {
         const existing = state.chatHistory.get(peerId) ?? [];
-        const merged = [...disk];
-        const seen = new Set(disk.map((msg) => (msg.id ? "id:" + msg.id : "ts:" + msg.ts + "|" + msg.from)));
+        const merged = disk.map(msg => ({ ...msg, peerId }));
+        const seen = new Set(disk.map(historyKey));
 
         for (const msg of existing) {
-          const key = msg.id ? "id:" + msg.id : "ts:" + msg.ts + "|" + msg.from;
-          if (!seen.has(key)) merged.push(msg);
+          if (!seen.has(historyKey(msg))) merged.push(msg);
         }
 
         merged.sort((a, b) => a.ts - b.ts);
         state.chatHistory.set(peerId, merged);
       }
-    } catch {
-      // Best effort only.
+    } catch (error) {
+      state.historyLoaded.delete(peerId);
+      showToast("Não foi possível abrir o histórico: " + error.message);
     }
   }
 
   renderMessages();
   renderPeersList();
   elMessageInput.focus();
+}
+
+function historyKey(message) {
+  return JSON.stringify([message.from, message.id ?? message.ts]);
 }
 
 function renderMessages() {
@@ -351,8 +352,7 @@ function appendMsg(msg) {
   const metaText = document.createElement("span");
   metaText.className = "msg-meta-text";
   const peerLabel = msg.from === "me" ? "Eu" : displayName(msg.from);
-  const e2eTag = msg.encrypted ? " [E2E]" : " [PLAIN]";
-  metaText.textContent = fmt(msg.ts) + " \u00B7 " + peerLabel + e2eTag;
+  metaText.textContent = fmt(msg.ts) + " · " + peerLabel;
   meta.appendChild(metaText);
 
   if (msg.from === "me") {
@@ -406,7 +406,52 @@ async function handleVerify() {
   }
 }
 
+function renderAddresses(info) {
+  elPeerIdDisplay.textContent = info.peerId;
+  elPeerIdDisplay.title = info.peerId;
+  elMyAddrs.replaceChildren();
+
+  const addresses = [...info.addrs].sort((a, b) => rankAddress(a) - rankAddress(b));
+  for (const address of addresses) {
+    const button = document.createElement("button");
+    const label = address.includes("/p2p-circuit/") ? "Relay"
+      : address.startsWith("/ip4/127.") ? "Neste computador" : "Rede local";
+    button.type = "button";
+    button.textContent = label + " · " + address.split("/p2p/")[0];
+    button.title = address;
+    button.addEventListener("click", async () => {
+      try {
+        if (await window.secureAPI.invoke("address:copy", address)) showToast("Endereço copiado.");
+      } catch {
+        showToast("Não foi possível copiar o endereço.");
+      }
+    });
+    elMyAddrs.appendChild(button);
+  }
+  if (info.relayConfigured && !addresses.some(address => address.includes("/p2p-circuit/"))) {
+    const status = document.createElement("small");
+    status.textContent = "Relay indisponível";
+    elMyAddrs.prepend(status);
+  }
+}
+
+function showOnline(info) {
+  state.ready = true;
+  renderAddresses(info);
+  elBtnConnect.disabled = state.connecting;
+  elStatusText.textContent = "Rede P2P ativa";
+  elStatusText.className = "status-ok";
+  renderActivePeerHeader();
+}
+
+function rankAddress(address) {
+  if (address.includes("/p2p-circuit/")) return 0;
+  if (address.startsWith("/ip4/127.")) return 3;
+  return address.includes("/ws/") ? 2 : 1;
+}
+
 async function handleConnect() {
+  if (!state.ready || state.connecting) return;
   const addr = elPeerAddr.value
     .split(/[\s\n]+/)
     .map((line) => line.trim())
@@ -417,36 +462,39 @@ async function handleConnect() {
     return;
   }
 
+  state.connecting = true;
   elBtnConnect.disabled = true;
-  elBtnConnect.textContent = "Conectando...";
+  elBtnConnect.textContent = "Conectando…";
   try {
     const result = await window.secureAPI.invoke("peer:connect", addr);
     if (result && result.ok) {
       elPeerAddr.value = "";
-      showToast("Conexao iniciada!", 2000);
+      await selectPeer(result.peerId);
+      showToast("Conexão estabelecida", 2000);
     } else {
       showToast("Erro: " + (result?.error ?? "falha desconhecida"));
     }
   } catch (err) {
     showToast("Erro: " + (err.message ?? "falha"));
   } finally {
-    elBtnConnect.disabled = false;
+    state.connecting = false;
+    elBtnConnect.disabled = !state.ready;
     elBtnConnect.textContent = "Conectar";
   }
 }
 
 function handleSend() {
   const text = elMessageInput.value.trim();
-  if (!text || !state.activePeer) return;
+  if (!text || elBtnSend.disabled || !state.activePeer) return;
 
-  const id = globalThis.crypto?.randomUUID?.() ?? ("msg-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+  const id = crypto.randomUUID();
   const msg = {
     id,
     peerId: state.activePeer,
     from: "me",
     text,
     ts: Date.now(),
-    encrypted: state.e2eSessions.has(state.activePeer),
+    encrypted: true,
     status: "sending",
   };
 
@@ -564,78 +612,47 @@ async function init() {
     }
   });
 
-  const status = await window.secureAPI.invoke("daemon:status");
-  if (!status?.running) {
-    elStatusText.textContent = "Daemon nao iniciou";
+  window.secureAPI.on("daemon:addresses", showOnline);
+
+  window.secureAPI.on("daemon:offline", ({ error }) => {
+    state.ready = false;
+    elBtnConnect.disabled = true;
+    elMyAddrs.replaceChildren();
+    elStatusText.textContent = error;
     elStatusText.className = "status-err";
-    return;
-  }
-
-  const info = await window.secureAPI.invoke("daemon:info");
-  if (info?.peerId) {
-    state.myPeerId = info.peerId;
-    elPeerIdDisplay.textContent = info.peerId;
-    elPeerIdDisplay.title = info.peerId;
-    if (info.addrs?.length) {
-      elMyAddrs.textContent = info.addrs
-        .filter((addr) => !addr.includes("127.0.0.1"))
-        .slice(0, 2)
-        .join("\n") || info.addrs[0];
+    for (const peerId of state.peers.keys()) setPeerPresence(peerId, "offline");
+    for (const messages of state.chatHistory.values()) {
+      for (const msg of messages) {
+        if (msg.status === "sending") msg.status = "failed";
+      }
     }
-  } else {
-    elPeerIdDisplay.textContent = "N/D";
-  }
-
-  await loadContacts();
-  await loadConnectedPeers();
-
-  elStatusText.textContent = "Daemon ativo";
-  elStatusText.className = "status-ok";
-  renderActivePeerHeader();
-  renderPeersList();
-  renderMessages();
-
-  window.secureAPI.on("session:ready", ({ peerId }) => {
-    state.e2eSessions.add(peerId);
     renderPeersList();
     renderActivePeerHeader();
-    showToast("Canal E2E estabelecido com " + displayName(peerId), 3000);
-    if (state.activePeer === peerId) appendSystemMsg("Criptografia E2E ativa");
+    renderMessages();
   });
 
   window.secureAPI.on("peer:connected", ({ peerId }) => {
     setPeerPresence(peerId, "online");
     renderPeersList();
-    if (state.activePeer && state.activePeer !== peerId) {
-      appendSystemMsg("Peer conectado: " + displayName(peerId));
-    }
-    showToast("Peer conectado: " + displayName(peerId), 2500);
+    renderActivePeerHeader();
+    showToast("Contato online: " + displayName(peerId), 2500);
   });
 
   window.secureAPI.on("peer:disconnected", ({ peerId }) => {
     setPeerPresence(peerId, "offline");
-    state.e2eSessions.delete(peerId);
-    if (state.activePeer === peerId) {
-      appendSystemMsg("Peer ficou offline");
-    }
+    if (state.activePeer === peerId) appendSystemMsg("Contato offline");
     renderPeersList();
-    showToast("Peer desconectado: " + displayName(peerId), 2500);
-  });
-
-  window.secureAPI.on("peer:status", ({ peerId, status }) => {
-    setPeerPresence(peerId, status);
-    renderPeersList();
+    renderActivePeerHeader();
   });
 
   window.secureAPI.on("chat:receive", ({ from, text, ts, encrypted, id }) => {
-    setPeerPresence(from, "online", ts);
+    ensurePeer(from, ts);
     renderPeersList();
 
     const msg = { id, peerId: from, from, text, ts, encrypted: !!encrypted };
     addToHistory(from, msg);
     window.secureAPI.send("notify:message", {
       title: displayName(from),
-      body: encrypted ? "Nova mensagem encriptada" : String(text ?? "").slice(0, 80),
       peerId: from,
     });
 
@@ -650,8 +667,8 @@ async function init() {
     }
   });
 
-  window.secureAPI.on("chat:status", ({ id, status }) => {
-    updateMsgStatus(id, status);
+  window.secureAPI.on("chat:status", ({ peerId, id, status }) => {
+    updateMsgStatus(peerId, id, status);
   });
 
   window.secureAPI.on("peer:focus", (peerId) => {
@@ -660,18 +677,18 @@ async function init() {
     void selectPeer(peerId);
   });
 
-  window.secureAPI.on("contacts:updated", async () => {
-    await refreshContacts();
-  });
+  const info = await window.secureAPI.invoke("daemon:info");
+  if (!info?.peerId) {
+    elStatusText.textContent = info?.error ?? "Falha ao iniciar a rede P2P.";
+    elStatusText.className = "status-err";
+    return;
+  }
+  showOnline(info);
 
-  window.secureAPI.on("connect:error", ({ error }) => {
-    showToast("Erro de conexao: " + error, 5000);
-  });
-
-  window.secureAPI.on("security:alert", (data) => {
-    console.warn("[Security Alert]", data);
-    showToast("Alerta de seguranca!", 6000);
-  });
+  await Promise.all([loadContacts(), loadConnectedPeers()]);
+  renderActivePeerHeader();
+  renderPeersList();
+  renderMessages();
 }
 
 document.addEventListener("DOMContentLoaded", init);

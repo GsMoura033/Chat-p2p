@@ -52,14 +52,32 @@ body {
 }
 
 #my-addrs {
-  margin-top: 6px;
-  font-size: 9px;
-  color: #666;
-  line-height: 1.4;
-  word-break: break-all;
-  cursor: pointer;
-  user-select: all;
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  max-height: 132px;
+  overflow: auto;
 }
+
+#my-addrs button {
+  background: #10213b;
+  color: #b9d6ff;
+  border: 1px solid #28456f;
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 10px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#my-addrs button:hover, #my-addrs button:focus-visible {
+  background: #1b365d;
+}
+
+#my-addrs small { color: #ffd166; }
 
 #connect-form {
   display: flex;
