@@ -152,7 +152,8 @@ test("conversa direta com confirmação, histórico antigo e reconexão", { time
   assert.deepEqual(messages[0], oldMessage);
   assert.equal(messages.length, 6);
   assert.deepEqual(await left.request("contacts:list"), [{ peerId: right.info.peerId, nick: "Amigo" }]);
-  assert.equal((await left.request("peer:connect", { addr: right.direct })).ok, true);
+  const websocket = right.info.addrs.find(addr => addr.startsWith("/ip4/127.0.0.1/") && addr.includes("/ws/"));
+  assert.equal((await left.request("peer:connect", { addr: websocket })).ok, true);
   const reconnected = right.send(originalPeerId, "Depois de reconectar");
   await status(right, reconnected, "delivered");
   await left.next("chat:receive", data => data.id === reconnected);
