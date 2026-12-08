@@ -1,6 +1,6 @@
 # P2P Secure Chat
 
-Chat desktop para duas pessoas. O Electron roda a interface e um worker gerencia as conexões libp2p. Cada mensagem viaja por uma conexão Noise autenticada pelo PeerID do destino, inclusive quando passa por um relay.
+Chat desktop com texto, voz e vídeo para duas pessoas. O Electron roda a interface e um worker gerencia as conexões libp2p. Cada mensagem viaja por uma conexão Noise autenticada pelo PeerID do destino, inclusive quando passa por um relay.
 
 ## Instalação
 
@@ -16,7 +16,7 @@ npm start
 ## Conectar dois computadores na mesma rede
 
 1. Abra o Chat P2P nos dois computadores.
-2. Em um deles, clique em um endereço **Rede local** na barra lateral para copiá-lo.
+2. Em um deles, clique em um endereço **Conexão direta** na barra lateral para copiá-lo.
 3. Cole o endereço completo no outro app e clique em **Conectar**.
 4. Envie uma mensagem. Dois sinais de confirmação indicam que o contato recebeu e salvou a mensagem no histórico local.
 
@@ -28,9 +28,26 @@ P2P_DATA_DIR="$HOME/.p2p-secure-teste" npm start
 
 No PowerShell, rode `$env:P2P_DATA_DIR = "$env:LOCALAPPDATA\P2PSecureChat-Teste"` antes de `npm start` na segunda janela.
 
-## Conectar entre redes diferentes
+## Ligar por voz ou vídeo
 
-Se os computadores estão atrás de NAT ou firewall, use um servidor Circuit Relay v2 alcançável pelos dois. O relay encaminha o tráfego cifrado entre os peers e consegue observar metadados de conexão, como identificadores, horários e volume de tráfego.
+Abra a conversa de um contato conectado diretamente e escolha **Ligar** ou **Vídeo**. O microfone e a câmera começam a ser usados depois que o destinatário aceita. As chamadas usam WebRTC com mídia cifrada entre os dois computadores. O convite e os dados da chamada passam pela conexão direta libp2p autenticada pelo PeerID.
+
+### Redes diferentes sem VPS
+
+Para abrir a conversa direta entre redes, pelo menos um dos computadores precisa ter uma porta acessível ao outro. Isso funciona com IPv6 público ou com IPv4 público e encaminhamento de porta no roteador. Por exemplo, em Linux ou macOS:
+
+```sh
+P2P_LISTEN_ADDR='/ip4/0.0.0.0/tcp/4002' \
+P2P_ANNOUNCE_ADDR='/ip4/IP_PUBLICO/tcp/4002' npm start
+```
+
+Substitua `IP_PUBLICO` pelo IPv4 real e encaminhe a porta TCP 4002 para esse computador. Em IPv6, use `P2P_LISTEN_ADDR='/ip6/::/tcp/4002'` e anuncie o IPv6 público com `/ip6/ENDERECO/tcp/4002`. Permita a entrada dessa porta no firewall e compartilhe o endereço completo visível na interface. No PowerShell, defina as mesmas variáveis com `$env:P2P_LISTEN_ADDR` e `$env:P2P_ANNOUNCE_ADDR` antes de iniciar.
+
+O texto e a sinalização usam a porta libp2p. Para a mídia da chamada, o WebRTC testa caminhos diretos próprios. A variável opcional `P2P_STUN_URL`, por exemplo `stun:stun.l.google.com:19302`, ajuda a descobrir o endereço público do cliente. O servidor STUN participa apenas da descoberta. Sem a variável, a descoberta usa os endereços locais do computador. Se o NAT ou firewall bloquear todos os caminhos diretos, a chamada informa a falha. Redes com CGNAT sem IPv6 público podem impedir a própria conexão de texto direta.
+
+## Relay opcional para texto
+
+Para trocar mensagens quando a conexão direta estiver indisponível, use um servidor Circuit Relay v2 alcançável pelos dois. O relay encaminha o tráfego cifrado entre os peers e consegue observar metadados de conexão, como identificadores, horários e volume de tráfego.
 
 1. No servidor público, instale as dependências e execute `npm run start:relay`. Libere a entrada TCP na porta `4001` ou escolha outra com `P2P_RELAY_PORT`.
 2. Se precisar indicar o endereço público, inicie o relay com `P2P_RELAY_ANNOUNCE=/dns4/relay.seudominio.com/tcp/4001`. Você também pode usar `/ip4/IP_PUBLICO/tcp/4001`. Copie o valor `P2P_RELAY_ADDR` exibido no terminal. Ele inclui o PeerID do relay.
@@ -44,11 +61,11 @@ Se os computadores estão atrás de NAT ou firewall, use um servidor Circuit Rel
 
 4. No app que recebeu a configuração, copie o endereço identificado como **Relay** e envie-o ao outro contato. No outro app, cole esse endereço e clique em **Conectar**.
 
-O app oferece conversa enquanto ambos estão online. Se o circuito cair ou chegar ao limite do relay, conecte novamente usando o endereço atual do contato.
+O app oferece conversa enquanto ambos estão online. Se o circuito cair ou chegar ao limite do relay, conecte novamente usando o endereço atual do contato. Para iniciar uma chamada, cole o endereço direto do contato.
 
-## Atualizar da versão 0.1
+## Atualizar o app
 
-Atualize os dois computadores para o protocolo de chat 2.0. A atualização usa o PeerID existente em `libp2p.key`, lê o formato anterior do histórico e só grava o novo formato quando a conversa recebe ou envia outra mensagem. Antes de atualizar, copie o diretório de dados se quiser guardar um backup.
+Atualize os dois computadores para a versão 0.3 para usar chamadas. O texto continua interoperável com a versão 0.2. A atualização usa o PeerID existente em `libp2p.key`, lê o formato anterior do histórico e só grava o novo formato quando a conversa recebe ou envia outra mensagem. Antes de atualizar, copie o diretório de dados se quiser guardar um backup.
 
 O perfil padrão fica em `~/.p2p-secure` no Linux e macOS e em `%USERPROFILE%\.p2p-secure` no Windows. Ele guarda `libp2p.key`, `device.key`, `contacts.json` e os arquivos de histórico cifrados em `chats/`. O histórico é cifrado com uma chave derivada do segredo local. Mantenha o perfil privado.
 
@@ -68,4 +85,4 @@ Execute os comandos em `p2p-secure/`.
 | `npm run build` | Instaladores para a plataforma atual |
 | `npm run build:win` | Instalador Windows NSIS |
 
-O fluxo de mensagens da versão 0.2 usa Noise do libp2p. Os módulos experimentais X3DH, Double Ratchet e onion da versão anterior permanecem no código como referência.
+O fluxo de mensagens usa Noise do libp2p. Os módulos experimentais X3DH, Double Ratchet e onion da versão anterior permanecem no código como referência.

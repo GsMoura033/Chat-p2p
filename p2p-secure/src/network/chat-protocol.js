@@ -1,50 +1,12 @@
 "use strict";
 
 const { randomUUID } = require("node:crypto");
+const { readFrame, writeFrame, useStream } = require("./json-stream.js");
 
 const CHAT_PROTOCOL_ID = "/p2p-secure/chat/2.0.0";
 const MAX_TEXT_LENGTH = 4096;
-const MAX_FRAME_BYTES = 32 * 1024;
 const STREAM_TIMEOUT_MS = 8000;
 const STREAM_OPTIONS = { runOnLimitedConnection: true };
-const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true });
-
-async function readFrame(stream) {
-  const parts = [];
-  let length = 0;
-  for await (const chunk of stream) {
-    const bytes = chunk instanceof Uint8Array ? chunk : chunk.subarray();
-    const end = bytes.indexOf(10);
-    const part = end === -1 ? bytes : bytes.subarray(0, end);
-    length += part.byteLength;
-    if (length > MAX_FRAME_BYTES) throw new Error("Mensagem de rede grande demais.");
-    parts.push(part);
-    if (end !== -1) return JSON.parse(decoder.decode(Buffer.concat(parts, length)));
-  }
-  throw new Error("Conexão encerrada sem resposta.");
-}
-
-async function writeFrame(stream, frame, signal) {
-  const data = encoder.encode(JSON.stringify(frame) + "\n");
-  if (!stream.send(data)) await stream.onDrain({ signal });
-}
-
-async function useStream(stream, signal, operation) {
-  const abort = () => stream.abort(signal.reason);
-  signal.addEventListener("abort", abort, { once: true });
-  try {
-    signal.throwIfAborted();
-    const result = await operation();
-    await stream.close({ signal });
-    return result;
-  } catch (error) {
-    stream.abort(error);
-    throw error;
-  } finally {
-    signal.removeEventListener("abort", abort);
-  }
-}
 
 function isMessage(frame) {
   return typeof frame?.id === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(frame.id) &&

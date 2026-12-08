@@ -4,6 +4,7 @@ const { parentPort } = require("node:worker_threads");
 const { DATA_DIR } = require("../config/paths.js");
 const { createLibp2pNode } = require("./libp2p-factory.js");
 const { createChatProtocol, MAX_TEXT_LENGTH } = require("./chat-protocol.js");
+const { registerCallProtocol, sendCallSignal, isDirectConnection } = require("./call-protocol.js");
 const { PeerManager } = require("./peer-manager.js");
 const { generateFingerprint } = require("../identity/fingerprint.js");
 const { runRecovery } = require("../persistence/recovery.js");
@@ -64,7 +65,10 @@ async function connect(addr) {
 
   const signal = AbortSignal.timeout(10000);
   try {
-    const connection = await node.dial(target, { signal });
+    const known = peers.getPeerIdObj(peer.value);
+    const wantsDirect = !target.getComponents().some(part => part.name === "p2p-circuit");
+    const force = wantsDirect && !!getOpenConnection(known) && !getOpenConnection(known, true);
+    const connection = await node.dial(target, { signal, force });
     await chat.checkPeer(connection, signal);
     return { ok: true, peerId: connection.remotePeer.toString() };
   } catch (error) {
@@ -76,6 +80,30 @@ async function connect(addr) {
   }
 }
 
+function getOpenConnection(peer, directOnly = false) {
+  if (!peer) return undefined;
+  const connections = node.getConnections(peer).filter(conn => conn.status === "open");
+  return connections.find(isDirectConnection) ?? (directOnly ? undefined : connections[0]);
+}
+
+async function signalCall(peerId, event) {
+  const peer = peers.getPeerIdObj(peerId);
+  const connection = getOpenConnection(peer, true);
+  if (!connection) {
+    if (getOpenConnection(peer)) throw new Error("Para ligar, conecte-se pelo endereço direto do contato.");
+    throw new Error("O contato está offline.");
+  }
+  try {
+    await sendCallSignal(connection, event);
+    return { ok: true };
+  } catch (error) {
+    if (error.name === "UnsupportedProtocolError") {
+      throw new Error("O contato precisa atualizar o Chat P2P para receber chamadas.");
+    }
+    throw new Error("Não foi possível enviar o sinal da chamada.");
+  }
+}
+
 async function sendMessage({ to, text, id }, peer) {
   function statusUpdate(status) {
     emit("chat:status", { peerId: to, id, status });
@@ -84,7 +112,7 @@ async function sendMessage({ to, text, id }, peer) {
   const ts = Date.now();
   let status = "failed";
   try {
-    const connection = peer && node.getConnections(peer).find(conn => conn.status === "open");
+    const connection = getOpenConnection(peer);
     if (!connection) throw new Error("O contato está offline.");
     status = await chat.sendChatMessage(connection, { id, text }, () => statusUpdate("sent"));
   } catch (error) {
@@ -118,6 +146,7 @@ function queueMessage(data) {
 async function requestData(type, data) {
   switch (type) {
     case "peer:connect": return connect(data.addr);
+    case "call:signal": return signalCall(data.peerId, data.event);
     case "peers:list": return peers.list();
     case "identity:fingerprint": {
       if (!peers.has(data.peerId)) throw new Error("Conecte-se ao contato para verificar a identidade.");
@@ -169,6 +198,10 @@ async function start() {
   runRecovery();
   node = await createLibp2pNode();
   await chat.registerProtocol(node);
+  await registerCallProtocol(node, (peerId, event) => {
+    if (!peers.has(peerId)) throw new Error("Contato indisponível.");
+    emit("call:signal", { peerId, event });
+  });
 
   node.addEventListener("peer:disconnect", ({ detail }) => {
     const peerId = detail.toString();

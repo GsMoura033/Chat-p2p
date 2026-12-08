@@ -5,11 +5,11 @@ const { contextBridge, ipcRenderer } = require("electron");
 const ALLOWED_SEND = ["chat:send", "notify:message"];
 const ALLOWED_RECEIVE = [
   "daemon:addresses", "daemon:offline", "chat:receive", "chat:status",
-  "peer:focus", "peer:connected", "peer:disconnected",
+  "peer:focus", "peer:connected", "peer:disconnected", "call:signal",
 ];
 const ALLOWED_INVOKE = [
   "daemon:info", "address:copy", "identity:getFingerprint", "peers:list", "peer:connect",
-  "chat:history", "contacts:list", "contacts:save", "contacts:remove",
+  "chat:history", "contacts:list", "contacts:save", "contacts:remove", "call:ice", "call:signal",
 ];
 
 contextBridge.exposeInMainWorld("secureAPI", {

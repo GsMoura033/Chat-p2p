@@ -120,6 +120,15 @@ test("conversa direta com confirmação, histórico antigo e reconexão", { time
   assert.equal((await left.request("peer:connect", { addr: right.direct })).peerId, right.info.peerId);
   await right.next("peer:connected", data => data.peerId === originalPeerId);
 
+  const callId = randomUUID();
+  const invite = { type: "invite", id: callId, mode: "video" };
+  assert.deepEqual(await left.request("call:signal", { peerId: right.info.peerId, event: invite }), { ok: true });
+  assert.deepEqual(await right.next("call:signal"), { peerId: originalPeerId, event: invite });
+
+  const accept = { type: "accept", id: callId };
+  assert.deepEqual(await right.request("call:signal", { peerId: originalPeerId, event: accept }), { ok: true });
+  assert.deepEqual(await left.next("call:signal"), { peerId: right.info.peerId, event: accept });
+
   const [leftFingerprint, rightFingerprint] = await Promise.all([
     left.request("identity:fingerprint", { peerId: right.info.peerId }),
     right.request("identity:fingerprint", { peerId: originalPeerId }),
@@ -194,4 +203,13 @@ test("conversa por Circuit Relay v2 sem listar o relay como contato", { timeout:
   assert.equal((await right.next("chat:receive", data => data.id === id)).text, "Mensagem via relay");
   assert.deepEqual((await left.request("peers:list")).map(peer => peer.peerId), [right.info.peerId]);
   assert.deepEqual((await right.request("peers:list")).map(peer => peer.peerId), [left.info.peerId]);
+  const invite = { type: "invite", id: randomUUID(), mode: "audio" };
+  const blocked = await left.request("call:signal", { peerId: right.info.peerId, event: invite });
+  assert.match(blocked.error, /endereço direto/);
+
+  // O endereço direto deve abrir outra conexão, mesmo com um relay já aberto.
+  assert.equal((await left.request("peer:connect", { addr: right.direct })).ok, true);
+  assert.deepEqual(await left.request("call:signal", { peerId: right.info.peerId, event: invite }), { ok: true });
+  assert.deepEqual(await right.next("call:signal"), { peerId: left.info.peerId, event: invite });
+
 });

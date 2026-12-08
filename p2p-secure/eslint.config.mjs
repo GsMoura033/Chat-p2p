@@ -9,7 +9,7 @@ export default [
     rules: { "no-empty": ["error", { allowEmptyCatch: true }] },
   },
   {
-    files: ["src/ui/renderer.js"],
+    files: ["src/ui/renderer.js", "src/ui/calls.js"],
     languageOptions: { sourceType: "script", globals: globals.browser },
   },
   {

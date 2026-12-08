@@ -38,6 +38,7 @@ let elFpText;
 let elFpClose;
 
 let toastTimer = null;
+let calls;
 
 function showToast(msg, ms = 3500) {
   elToast.textContent = msg;
@@ -206,6 +207,7 @@ function renderActivePeerHeader() {
   const hasActivePeer = Boolean(peerId);
 
   const canSend = state.ready && hasActivePeer && peerPresence(peerId) === "online";
+  calls?.setContact(canSend ? peerId : null);
   elMessageInput.disabled = !canSend;
   elBtnSend.disabled = !canSend;
   elMessageInput.placeholder = hasActivePeer && !canSend ? "Contato offline" : "Digite uma mensagem…";
@@ -415,7 +417,8 @@ function renderAddresses(info) {
   for (const address of addresses) {
     const button = document.createElement("button");
     const label = address.includes("/p2p-circuit/") ? "Relay"
-      : address.startsWith("/ip4/127.") ? "Neste computador" : "Rede local";
+      : address.startsWith("/ip4/127.") || address.startsWith("/ip6/::1/") ? "Neste computador"
+      : "Conexão direta";
     button.type = "button";
     button.textContent = label + " · " + address.split("/p2p/")[0];
     button.title = address;
@@ -568,6 +571,7 @@ async function init() {
   elFpQr = document.getElementById("fp-qr");
   elFpText = document.getElementById("fp-text");
   elFpClose = document.getElementById("fp-close");
+  calls = window.createCallControls({ displayName, showToast });
 
   elBtnConnect.addEventListener("click", handleConnect);
   elBtnSend.addEventListener("click", handleSend);

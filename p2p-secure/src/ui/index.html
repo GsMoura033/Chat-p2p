@@ -45,12 +45,35 @@
         </div>
 
         <div id="chat-header-actions">
+          <button id="btn-call-audio" class="call-button hidden">Ligar</button>
+          <button id="btn-call-video" class="call-button hidden">Vídeo</button>
           <button id="btn-edit-nick" class="hidden" title="Editar nome deste peer">Editar nome</button>
           <button id="btn-save-nick" class="hidden">Salvar</button>
           <button id="btn-cancel-nick" class="hidden">Cancelar</button>
           <button id="btn-verify" class="hidden" title="Verificar identidade deste peer">Verificar</button>
         </div>
       </div>
+
+      <section id="call-panel" class="hidden" aria-labelledby="call-title">
+        <div id="call-header">
+          <div>
+            <h2 id="call-title"></h2>
+            <p id="call-status" role="status"></p>
+          </div>
+          <div id="call-actions">
+            <button id="btn-call-accept" class="call-button">Atender</button>
+            <button id="btn-call-mute" class="call-button">Silenciar microfone</button>
+            <button id="btn-call-camera" class="call-button">Desligar câmera</button>
+            <button id="btn-call-speaker" class="call-button hidden">Ativar som</button>
+            <button id="btn-call-end" class="call-button">Encerrar</button>
+          </div>
+        </div>
+        <div id="call-videos" class="hidden">
+          <video id="call-remote" autoplay muted playsinline aria-label="Vídeo do contato"></video>
+          <video id="call-local" autoplay muted playsinline aria-label="Seu vídeo"></video>
+        </div>
+        <audio id="call-audio" autoplay></audio>
+      </section>
 
       <div id="messages">
         <div id="empty-state">
@@ -89,6 +112,7 @@
     </div>
   </div>
 
+  <script src="calls.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

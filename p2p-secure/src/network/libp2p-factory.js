@@ -32,13 +32,16 @@ async function createLibp2pNode({ dataDir = DATA_DIR, relayServer = false, liste
   const { circuitRelayTransport, circuitRelayServer } = await import("@libp2p/circuit-relay-v2");
 
   const relayAddr = !relayServer && process.env.P2P_RELAY_ADDR?.trim();
-  const listenAddrs = listen ?? ["/ip4/0.0.0.0/tcp/0", "/ip4/0.0.0.0/tcp/0/ws"];
+  const directListen = process.env.P2P_LISTEN_ADDR?.trim() || "/ip4/0.0.0.0/tcp/0";
+  const publicAddress = !relayServer && process.env.P2P_ANNOUNCE_ADDR?.trim();
+  const listenAddrs = listen ?? [directListen, "/ip4/0.0.0.0/tcp/0/ws"];
   return createLibp2p({
     start: false,
     privateKey: await loadPrivateKey(dataDir),
     addresses: {
       listen: relayAddr ? [...listenAddrs, relayAddr + "/p2p-circuit"] : listenAddrs,
       announce,
+      appendAnnounce: publicAddress ? [publicAddress] : [],
     },
     // Um relay opcional indisponível não deve impedir conexões locais.
     transportManager: { faultTolerance: relayAddr ? FaultTolerance.NO_FATAL : FaultTolerance.FATAL_ALL },

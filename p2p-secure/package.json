@@ -1,6 +1,6 @@
 {
   "name": "p2p-secure-chat",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "P2P Secure Chat",
   "description": "Chat desktop P2P com libp2p e Noise",
   "main": "src/ui/main.js",
@@ -79,6 +79,12 @@
     ],
     "extraMetadata": {
       "main": "src/ui/main.js"
+    },
+    "mac": {
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "O Chat P2P precisa do microfone para suas chamadas.",
+        "NSCameraUsageDescription": "O Chat P2P precisa da câmera para suas chamadas de vídeo."
+      }
     }
   },
   "engines": {

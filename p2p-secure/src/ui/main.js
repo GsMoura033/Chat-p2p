@@ -3,11 +3,16 @@
 const { app, BrowserWindow, clipboard, ipcMain, session, Notification } = require("electron");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { pathToFileURL } = require("node:url");
 const { Worker } = require("node:worker_threads");
 const QRCode = require("qrcode");
+const { iceConfiguration } = require("../config/ice.js");
 const { DATA_DIR } = require("../config/paths.js");
 
 if (process.env.P2P_DATA_DIR) app.setPath("userData", path.join(DATA_DIR, "electron"));
+
+const entry = path.join(__dirname, "index.html");
+const entryURL = pathToFileURL(entry).href;
 
 let mainWindow;
 let daemon;
@@ -63,6 +68,7 @@ function startDaemon() {
           daemonError = data.error;
           settle(fail(daemonError));
           break;
+        case "call:signal":
         case "chat:receive":
         case "chat:status":
         case "peer:connected":
@@ -121,13 +127,21 @@ function createWindow() {
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   mainWindow.webContents.on("will-navigate", event => event.preventDefault());
-  mainWindow.loadFile(path.join(__dirname, "index.html"));
+  mainWindow.loadFile(entry);
   mainWindow.once("ready-to-show", () => mainWindow.show());
   mainWindow.on("closed", () => { mainWindow = null; });
 }
 
 ipcMain.handle("daemon:info", () => daemonInfo ?? (daemonError ? fail(daemonError) : ready));
 ipcMain.handle("peer:connect", (_, addr) => request("peer:connect", { addr }, 12000));
+ipcMain.handle("call:ice", () => {
+  try {
+    return { config: iceConfiguration() };
+  } catch (error) {
+    return fail(error.message);
+  }
+});
+ipcMain.handle("call:signal", (_, data) => request("call:signal", data, 10000));
 ipcMain.handle("peers:list", () => request("peers:list"));
 ipcMain.handle("chat:history", (_, { peerId }) => request("chat:history", { peerId }));
 ipcMain.handle("contacts:list", () => request("contacts:list"));
@@ -177,7 +191,17 @@ ipcMain.on("notify:message", (_, payload) => {
   notification.show();
 });
 
+function isAppFrame(webContents, details) {
+  return webContents === mainWindow?.webContents &&
+    details.isMainFrame && details.requestingUrl === entryURL;
+}
+
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === "media" && isAppFrame(contents, details));
+  session.defaultSession.setPermissionRequestHandler((contents, permission, reply, details) =>
+    reply(permission === "media" && isAppFrame(contents, details)));
+
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
