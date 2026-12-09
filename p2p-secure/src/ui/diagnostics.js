@@ -145,5 +145,33 @@ window.createDiagnostics = function createDiagnostics() {
     }).join("\n\n");
   }
 
-  return { start, report };
+  function bindReport() {
+    const dialog = document.getElementById("diagnostics-dialog");
+    const output = document.getElementById("diagnostics-report");
+    const feedback = document.getElementById("diagnostics-feedback");
+    const copy = document.getElementById("btn-copy-diagnostics");
+    for (const button of document.querySelectorAll("[data-open-diagnostics]")) {
+      button.addEventListener("click", async () => {
+        output.value = "";
+        feedback.textContent = "";
+        copy.disabled = true;
+        dialog.showModal();
+        output.value = await report();
+        copy.disabled = false;
+      });
+    }
+    copy.addEventListener("click", async () => {
+      try {
+        if (await window.secureAPI.invoke("diagnostics:copy", output.value)) {
+          feedback.textContent = "Diagnóstico copiado.";
+          return;
+        }
+      } catch { /* A seleção abaixo permite copiar pelo teclado. */ }
+      output.focus();
+      output.select();
+      feedback.textContent = "O texto está selecionado. Pressione Ctrl+C ou tire um print.";
+    });
+  }
+
+  return { start, report, bindReport };
 };

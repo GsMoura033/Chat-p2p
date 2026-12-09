@@ -36,7 +36,7 @@
           <button id="btn-connect" disabled>Conectar</button>
         </div>
       </details>
-      <button type="button" class="diagnostics-button" data-copy-diagnostics>Copiar diagnóstico</button>
+      <button type="button" class="diagnostics-button" data-open-diagnostics>Ver diagnóstico</button>
     </div>
 
     <div id="chat-area">
@@ -112,7 +112,20 @@
     </form>
     <p id="invite-status" role="status" aria-live="polite"></p>
     <div class="diagnostics-actions">
-      <button type="button" class="diagnostics-button" data-copy-diagnostics>Copiar diagnóstico</button>
+      <button type="button" class="diagnostics-button" data-open-diagnostics>Ver diagnóstico</button>
+    </div>
+  </dialog>
+
+  <dialog id="diagnostics-dialog" aria-labelledby="diagnostics-title">
+    <div class="dialog-heading">
+      <h2 id="diagnostics-title">Diagnóstico da conexão</h2>
+      <form method="dialog">
+        <button class="icon-button" aria-label="Fechar diagnóstico">×</button>
+      </form>
+    </div>
+    <textarea id="diagnostics-report" aria-label="Relatório da conexão" rows="12" readonly spellcheck="false"></textarea>
+    <div class="diagnostics-actions">
+      <button type="button" id="btn-copy-diagnostics" disabled>Copiar diagnóstico</button>
       <span id="diagnostics-feedback" role="status"></span>
     </div>
   </dialog>

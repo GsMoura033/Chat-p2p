@@ -3,7 +3,7 @@
 const { app, BrowserWindow, clipboard, ipcMain, session, Notification } = require("electron");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { pathToFileURL } = require("node:url");
+const { fileURLToPath, pathToFileURL } = require("node:url");
 const { Worker } = require("node:worker_threads");
 const QRCode = require("qrcode");
 const { iceConfiguration } = require("../config/ice.js");
@@ -129,7 +129,7 @@ function createWindow() {
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   mainWindow.webContents.on("will-navigate", event => event.preventDefault());
-  mainWindow.loadFile(entry);
+  mainWindow.loadURL(entryURL);
   mainWindow.once("ready-to-show", () => mainWindow.show());
   mainWindow.on("closed", () => { mainWindow = null; });
 }
@@ -153,7 +153,7 @@ ipcMain.handle("invite:copy", (_, code) => {
   return true;
 });
 ipcMain.handle("diagnostics:copy", (event, report) => {
-  if (event.sender !== mainWindow?.webContents || event.senderFrame?.url !== entryURL ||
+  if (!isAppFrame(event.sender, event.senderFrame === event.sender.mainFrame, event.senderFrame?.url) ||
       typeof report !== "string" || report.length === 0 || report.length > 24000) return false;
   clipboard.writeText(`Diagnóstico Chat P2P ${app.getVersion()} (${process.platform} ${process.arch})\n\n${report}`);
   return true;
@@ -207,16 +207,20 @@ ipcMain.on("notify:message", (_, payload) => {
   notification.show();
 });
 
-function isAppFrame(webContents, details) {
-  return webContents === mainWindow?.webContents &&
-    details.isMainFrame && details.requestingUrl === entryURL;
+function isAppFrame(webContents, isMainFrame, url) {
+  if (!isMainFrame || webContents !== mainWindow?.webContents || !url) return false;
+  try {
+    return fileURLToPath(url) === entry;
+  } catch {
+    return false;
+  }
 }
 
 app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    permission === "media" && isAppFrame(contents, details));
+    permission === "media" && isAppFrame(contents, details.isMainFrame, details.requestingUrl));
   session.defaultSession.setPermissionRequestHandler((contents, permission, reply, details) =>
-    reply(permission === "media" && isAppFrame(contents, details)));
+    reply(permission === "media" && isAppFrame(contents, details.isMainFrame, details.requestingUrl)));
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
