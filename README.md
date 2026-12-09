@@ -17,7 +17,7 @@ npm start
 
 1. Abra a versão 0.4 nos dois computadores. No primeiro app, clique em **Nova conversa**, **Gerar convite** e **Copiar convite**. Envie o código ao contato por um canal confiável.
 2. No segundo app, abra **Nova conversa**, cole o convite em **Código recebido** e clique em **Usar código**. Clique em **Copiar resposta** e envie a resposta de volta.
-3. No primeiro app, cole a resposta no mesmo painel e clique em **Usar código**. Mantenha ambos os apps abertos durante a troca. O convite vale 10 minutos.
+3. No primeiro app, cole a resposta no mesmo painel e clique em **Usar código**. Mantenha ambos os apps abertos durante a troca. Quem gerou o convite tem 10 minutos para colar a resposta. O outro computador usa seu próprio relógio durante a tentativa de conexão.
 
 Texto, voz e vídeo usam WebRTC direto entre os computadores. O app usa o servidor STUN público do Google para descobrir endereços. O STUN participa da descoberta e o tráfego da conversa segue entre os contatos. Use `P2P_STUN_URL` para escolher o servidor ou defina a variável com valor vazio para usar apenas candidatos locais. O histórico local pode ser aberto depois de reconectar ao mesmo PeerID.
 

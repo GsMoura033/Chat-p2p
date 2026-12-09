@@ -12,6 +12,7 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
   const cancel = byId("btn-cancel-invite");
   const note = byId("invite-status");
   const connections = new Map();
+  const invitationMs = 10 * 60 * 1000;
   let pending;
   let busy = false;
 
@@ -121,14 +122,17 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
   async function newSession(kind, id, expires, peerId) {
     const session = { kind, id, expires, peerId, abort: new AbortController(), receipts: new Map(), incoming: 0 };
     pending = session;
-    session.timer = setTimeout(() => close(session, "O código expirou. Gere um novo convite."), expires - Date.now());
+    // Cada lado usa um prazo local. A validade do convite é conferida por quem o criou.
+    session.timer = setTimeout(() => close(session, "O código expirou. Gere um novo convite."), invitationMs);
     const { config } = await request("call:ice", true);
     session.abort.signal.throwIfAborted();
     const pc = new RTCPeerConnection(config);
     session.pc = pc;
     pc.addEventListener("connectionstatechange", () => {
       clearTimeout(session.disconnectTimer);
-      if (pc.connectionState === "failed") close(session, "As redes não encontraram um caminho direto.");
+      if (pc.connectionState === "failed") {
+        close(session, "O código foi aceito, mas o WebRTC não encontrou uma rota direta entre os dispositivos.");
+      }
       if (pc.connectionState === "disconnected") {
         session.disconnectTimer = setTimeout(() => close(session, "A conexão direta caiu."), 8000);
       }
@@ -137,7 +141,7 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
   }
 
   async function createCode() {
-    const session = await newSession("offer", crypto.randomUUID(), Date.now() + 600000);
+    const session = await newSession("offer", crypto.randomUUID(), Date.now() + invitationMs);
     bindChannel(session, session.pc.createDataChannel("p2p-chat"));
     const sdp = await window.gatherLocalSdp(session.pc, await session.pc.createOffer(), session.abort.signal);
     const { code } = await request("invite:make", { kind: "offer", id: session.id, expires: session.expires, sdp });
@@ -149,7 +153,7 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
   function watchConnection(session) {
     clearTimeout(session.timer);
     session.timer = setTimeout(() => {
-      close(session, "A conexão direta expirou. Confirme a resposta ou tente outra rede.");
+      close(session, "A troca de códigos terminou, mas o WebRTC não conectou a tempo.");
     }, 40000);
   }
 
@@ -158,9 +162,13 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
     const { invite } = await request("invite:read", code);
     if (invite.kind === "answer") {
       const session = pending;
-      if (session?.kind !== "offer" || session.id !== invite.id ||
+      if (session?.kind !== "offer" || session.id !== invite.id || session.expires !== invite.expires ||
           invite.offerHash !== await hashCode(session.code)) {
         throw new Error("Esta resposta pertence a outro convite.");
+      }
+      if (Date.now() >= session.expires) {
+        close(session, "O convite expirou. Gere um novo convite.");
+        return;
       }
       session.abort.signal.throwIfAborted();
       session.peerId = invite.peerId;

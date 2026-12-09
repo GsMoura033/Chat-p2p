@@ -8,14 +8,13 @@ function checkedFields(data) {
   const { kind, id, expires, sdp, offerHash } = data ?? {};
   if (!["offer", "answer"].includes(kind) ||
       typeof id !== "string" || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(id) ||
-      !Number.isSafeInteger(expires) || expires > Date.now() + LIFETIME_MS + 60000 ||
+      !Number.isSafeInteger(expires) || expires <= 0 ||
       typeof sdp !== "string" || sdp.length > 16000 || !sdp.startsWith("v=0\r\n") ||
       !/^m=application .+ UDP\/DTLS\/SCTP webrtc-datachannel\r$/m.test(sdp) ||
       /^m=(?!application )/m.test(sdp) || /^a=candidate:.* typ relay(?: |\r)/m.test(sdp) ||
       (kind === "answer" ? !/^[a-f\d]{64}$/.test(offerHash) : offerHash !== undefined)) {
     throw new Error("Código de conexão inválido.");
   }
-  if (expires <= Date.now()) throw new Error("O código expirou. Gere um novo convite.");
   return { kind, id, expires, sdp, offerHash };
 }
 
@@ -27,6 +26,13 @@ function signatureInput(data) {
 
 async function makeCode(data, privateKey) {
   const fields = checkedFields(data);
+  // O prazo é medido pelo dispositivo que criou o convite.
+  // A resposta preserva esse valor, mesmo que o relógio do outro lado esteja diferente.
+  if (fields.kind === "offer") {
+    const now = Date.now();
+    if (fields.expires <= now) throw new Error("O código expirou. Gere um novo convite.");
+    if (fields.expires > now + LIFETIME_MS + 60000) throw new Error("Prazo do convite inválido.");
+  }
   const { publicKeyToProtobuf } = await import("@libp2p/crypto/keys");
   const code = PREFIX + Buffer.from(JSON.stringify({
     ...fields,
