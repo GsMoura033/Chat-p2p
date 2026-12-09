@@ -36,6 +36,7 @@
           <button id="btn-connect" disabled>Conectar</button>
         </div>
       </details>
+      <button type="button" class="diagnostics-button" data-copy-diagnostics>Copiar diagnóstico</button>
     </div>
 
     <div id="chat-area">
@@ -110,6 +111,10 @@
       </div>
     </form>
     <p id="invite-status" role="status" aria-live="polite"></p>
+    <div class="diagnostics-actions">
+      <button type="button" class="diagnostics-button" data-copy-diagnostics>Copiar diagnóstico</button>
+      <span id="diagnostics-feedback" role="status"></span>
+    </div>
   </dialog>
 
   <div id="toast" class="hidden" aria-live="polite"></div>
@@ -128,6 +133,7 @@
     </div>
   </div>
 
+  <script src="diagnostics.js"></script>
   <script src="webrtc.js"></script>
   <script src="invites.js"></script>
   <script src="calls.js"></script>

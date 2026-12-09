@@ -1,6 +1,6 @@
 "use strict";
 
-window.createCallControls = function createCallControls({ displayName, showToast, sendSignal, useInvite }) {
+window.createCallControls = function createCallControls({ diagnostics, displayName, showToast, sendSignal, useInvite }) {
   const api = window.secureAPI;
   const byId = id => document.getElementById(id);
   const bar = byId("call-panel");
@@ -47,11 +47,12 @@ window.createCallControls = function createCallControls({ displayName, showToast
     return sendSignal(call.peerId, { id: call.id, type, ...extra });
   }
 
-  function finish(call, message, notifyPeer) {
+  function finish(call, message, notifyPeer, reason = "Chamada encerrada") {
     if (current !== call) return;
     current = null;
     call.abort.abort();
     clearTimeout(call.timer);
+    call.diagnostic.finish(reason);
     call.pc?.close();
     for (const track of call.local?.getTracks() ?? []) track.stop();
     localVideo.srcObject = remoteVideo.srcObject = remoteAudio.srcObject = null;
@@ -62,17 +63,20 @@ window.createCallControls = function createCallControls({ displayName, showToast
 
   function deadline(call, ms, message) {
     clearTimeout(call.timer);
-    call.timer = setTimeout(() => finish(call, message, "end"), ms);
+    call.timer = setTimeout(() => finish(call, message, "end", "Limite da chamada atingido"), ms);
   }
 
   function changePhase(call, phase, label) {
     call.phase = phase;
     call.status = label;
+    call.diagnostic.note(label);
     render();
   }
 
   function openCall(peerId, id, mode, phase, label) {
-    const call = { peerId, id, mode, phase, status: label, abort: new AbortController() };
+    const diagnostic = diagnostics.start(mode, phase, id);
+    diagnostic.note(label);
+    const call = { peerId, id, mode, phase, status: label, diagnostic, abort: new AbortController() };
     current = call;
     deadline(call, invitationMs, "A chamada expirou.");
     render();
@@ -81,7 +85,7 @@ window.createCallControls = function createCallControls({ displayName, showToast
   }
 
   function run(call, task) {
-    void task().catch(error => finish(call, error.message || "A chamada falhou.", "end"));
+    void task().catch(error => finish(call, error.message || "A chamada falhou.", "end", "Falha ao preparar ou sinalizar a chamada"));
   }
 
   async function playSound(call) {
@@ -106,7 +110,7 @@ window.createCallControls = function createCallControls({ displayName, showToast
         deadline(call, 10000, "A conexão da chamada caiu.");
         break;
       case "failed":
-        finish(call, "O WebRTC não conseguiu conectar diretamente entre essas redes.", "end");
+        finish(call, "O WebRTC não conseguiu conectar diretamente entre essas redes.", "end", "WebRTC falhou");
         break;
     }
   }
@@ -124,8 +128,10 @@ window.createCallControls = function createCallControls({ displayName, showToast
       stream = await navigator.mediaDevices.getUserMedia(constraints);
     } catch (error) {
       if (error.name === "NotAllowedError") {
+        call.diagnostic.note("Permissão de mídia negada");
         throw new Error("Permita o uso do microfone e da câmera nas configurações do sistema.");
       }
+      call.diagnostic.note("Dispositivo de mídia indisponível");
       throw new Error(call.mode === "video" ? "Câmera ou microfone indisponível." : "Microfone indisponível.");
     }
     if (current !== call) {
@@ -136,6 +142,7 @@ window.createCallControls = function createCallControls({ displayName, showToast
     call.local = stream;
     const pc = new RTCPeerConnection(result.config);
     call.pc = pc;
+    call.diagnostic.attach(pc);
     const incoming = new MediaStream();
     remoteAudio.srcObject = incoming;
     remoteVideo.srcObject = incoming;

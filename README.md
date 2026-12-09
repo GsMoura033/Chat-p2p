@@ -23,6 +23,12 @@ Texto, voz e vídeo usam WebRTC direto entre os computadores. O app usa o servid
 
 O código leva os dados temporários necessários para negociar a conexão. Quando as duas redes bloqueiam todos os caminhos diretos, o convite pode falhar. Nesse caso, a conexão por endereço ainda oferece o relay opcional para texto.
 
+## Investigar uma falha de conexão
+
+Depois de uma tentativa, clique em **Copiar diagnóstico** no painel **Nova conversa** ou na barra lateral. Compare os relatórios dos dois computadores pelo identificador curto do teste. O relatório mostra a validação do código, a coleta de candidatos ICE e as verificações enviadas e recebidas. Para chamadas, também indica problemas de permissão ou disponibilidade do microfone e da câmera.
+
+O app mantém as três tentativas WebRTC mais recentes em memória até fechar. O texto copiado omite mensagens, endereços IP, códigos de convite e credenciais. A comparação ajuda a localizar a etapa da falha, embora nem sempre identifique qual equipamento filtrou o tráfego.
+
 ## Conectar por endereço na mesma rede
 
 1. Abra o Chat P2P nos dois computadores.

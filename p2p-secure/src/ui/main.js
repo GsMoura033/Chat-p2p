@@ -152,6 +152,12 @@ ipcMain.handle("invite:copy", (_, code) => {
   clipboard.writeText(code);
   return true;
 });
+ipcMain.handle("diagnostics:copy", (event, report) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame?.url !== entryURL ||
+      typeof report !== "string" || report.length === 0 || report.length > 24000) return false;
+  clipboard.writeText(`Diagnóstico Chat P2P ${app.getVersion()} (${process.platform} ${process.arch})\n\n${report}`);
+  return true;
+});
 ipcMain.handle("peers:list", () => request("peers:list"));
 ipcMain.handle("chat:history", (_, { peerId }) => request("chat:history", { peerId }));
 ipcMain.handle("contacts:list", () => request("contacts:list"));

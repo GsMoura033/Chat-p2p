@@ -1,6 +1,6 @@
 "use strict";
 
-window.createInviteControls = function createInviteControls({ onOpen, onClose, onMessage, onStatus, onCall, showToast }) {
+window.createInviteControls = function createInviteControls({ diagnostics, onOpen, onClose, onMessage, onStatus, onCall, showToast }) {
   const api = window.secureAPI;
   const byId = id => document.getElementById(id);
   const dialog = byId("invite-dialog");
@@ -32,11 +32,12 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
     }
   }
 
-  function close(session, message) {
+  function close(session, message, reason = "Sessão encerrada") {
     if (!session || session.abort.signal.aborted) return;
     session.abort.abort();
     clearTimeout(session.timer);
     clearTimeout(session.disconnectTimer);
+    session.diagnostic.finish(reason);
     session.pc?.close();
     for (const settle of session.receipts.values()) settle("sent");
     if (pending === session) {
@@ -98,10 +99,11 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
     }
     session.channel = channel;
     channel.addEventListener("message", event => receive(session, event));
-    channel.addEventListener("close", () => close(session, "O contato encerrou a conexão."));
+    channel.addEventListener("close", () => close(session, "O contato encerrou a conexão.", "Canal de dados fechado"));
     function opened() {
       if (!session.peerId || session.abort.signal.aborted || session.open) return;
       session.open = true;
+      session.diagnostic.note("Canal de dados aberto");
       clearTimeout(session.timer);
       const previous = connections.get(session.peerId);
       connections.set(session.peerId, session);
@@ -119,60 +121,76 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
     if (channel.readyState === "open") opened();
   }
 
-  async function newSession(kind, id, expires, peerId) {
-    const session = { kind, id, expires, peerId, abort: new AbortController(), receipts: new Map(), incoming: 0 };
+  async function newSession(kind, id, expires, peerId, diagnostic) {
+    diagnostic.identify(kind, id);
+    const session = { kind, id, expires, peerId, diagnostic, abort: new AbortController(), receipts: new Map(), incoming: 0 };
     pending = session;
     // Cada lado usa um prazo local. A validade do convite é conferida por quem o criou.
-    session.timer = setTimeout(() => close(session, "O código expirou. Gere um novo convite."), invitationMs);
+    session.timer = setTimeout(() => close(session, "O código expirou. Gere um novo convite.", "Convite expirado"), invitationMs);
     const { config } = await request("call:ice", true);
     session.abort.signal.throwIfAborted();
     const pc = new RTCPeerConnection(config);
     session.pc = pc;
+    diagnostic.attach(pc);
     pc.addEventListener("connectionstatechange", () => {
       clearTimeout(session.disconnectTimer);
       if (pc.connectionState === "failed") {
-        close(session, "O código foi aceito, mas o WebRTC não encontrou uma rota direta entre os dispositivos.");
+        close(session, "O código foi aceito, mas o WebRTC não encontrou uma rota direta entre os dispositivos.", "WebRTC falhou");
       }
       if (pc.connectionState === "disconnected") {
-        session.disconnectTimer = setTimeout(() => close(session, "A conexão direta caiu."), 8000);
+        session.disconnectTimer = setTimeout(() => close(session, "A conexão direta caiu.", "Limite de reconexão atingido"), 8000);
       }
     });
     return session;
   }
 
   async function createCode() {
-    const session = await newSession("offer", crypto.randomUUID(), Date.now() + invitationMs);
+    const diagnostic = diagnostics.start("invite");
+    diagnostic.note("Gerando convite");
+    const session = await newSession("offer", crypto.randomUUID(), Date.now() + invitationMs, undefined, diagnostic);
     bindChannel(session, session.pc.createDataChannel("p2p-chat"));
     const sdp = await window.gatherLocalSdp(session.pc, await session.pc.createOffer(), session.abort.signal);
     const { code } = await request("invite:make", { kind: "offer", id: session.id, expires: session.expires, sdp });
     session.abort.signal.throwIfAborted();
     session.code = code;
+    session.diagnostic.note("Convite pronto para copiar");
     note.textContent = "Convite criado. Válido por 10 minutos.";
   }
 
   function watchConnection(session) {
     clearTimeout(session.timer);
     session.timer = setTimeout(() => {
-      close(session, "A troca de códigos terminou, mas o WebRTC não conectou a tempo.");
+      close(session, "A troca de códigos terminou, mas o WebRTC não conectou a tempo.", "Limite de negociação atingido");
     }, 40000);
   }
 
   async function acceptCode() {
     const code = paste.value.replace(/\s/g, "");
-    const { invite } = await request("invite:read", code);
+    const diagnostic = pending?.diagnostic ?? diagnostics.start("invite");
+    diagnostic.note("Código colado");
+    let invite;
+    try {
+      ({ invite } = await request("invite:read", code));
+    } catch (error) {
+      diagnostic.note("Código rejeitado na validação");
+      throw error;
+    }
+    diagnostic.note("Código validado");
     if (invite.kind === "answer") {
       const session = pending;
       if (session?.kind !== "offer" || session.id !== invite.id || session.expires !== invite.expires ||
           invite.offerHash !== await hashCode(session.code)) {
+        diagnostic.note("Resposta não corresponde ao convite atual");
         throw new Error("Esta resposta pertence a outro convite.");
       }
       if (Date.now() >= session.expires) {
-        close(session, "O convite expirou. Gere um novo convite.");
+        close(session, "O convite expirou. Gere um novo convite.", "Convite expirado");
         return;
       }
       session.abort.signal.throwIfAborted();
       session.peerId = invite.peerId;
       await session.pc.setRemoteDescription({ type: "answer", sdp: invite.sdp });
+      diagnostic.note("Resposta aplicada no WebRTC");
       if (session.open) return;
       session.code = null;
       session.kind = "connecting";
@@ -182,7 +200,7 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
     }
 
     if (pending) throw new Error("Cancele o convite atual para aceitar outro.");
-    const session = await newSession("answer", invite.id, invite.expires, invite.peerId);
+    const session = await newSession("answer", invite.id, invite.expires, invite.peerId, diagnostic);
     session.pc.addEventListener("datachannel", ({ channel }) => bindChannel(session, channel));
     await session.pc.setRemoteDescription({ type: "offer", sdp: invite.sdp });
     const sdp = await window.gatherLocalSdp(session.pc, await session.pc.createAnswer(), session.abort.signal);
@@ -193,6 +211,7 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
     session.abort.signal.throwIfAborted();
     session.code = answer;
     paste.value = "";
+    diagnostic.note("Resposta pronta para copiar");
     note.textContent = "Resposta criada. Copie e envie ao contato.";
   }
 
@@ -205,7 +224,7 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
     try {
       await action();
     } catch (error) {
-      if (pending !== previous) close(pending);
+      if (pending !== previous) close(pending, null, "Falha ao preparar a conexão");
       if (error.name === "AbortError") return;
       if (dialog.open) note.textContent = error.message || "A conexão não foi iniciada.";
     } finally {
@@ -252,13 +271,17 @@ window.createInviteControls = function createInviteControls({ onOpen, onClose, o
   });
   copy.addEventListener("click", async () => {
     try {
-      if (await api.invoke("invite:copy", pending?.code)) note.textContent = "Código copiado.";
+      const session = pending;
+      if (await api.invoke("invite:copy", session?.code)) {
+        session.diagnostic.note(session.kind === "offer" ? "Convite copiado" : "Resposta copiada");
+        note.textContent = "Código copiado.";
+      }
     } catch {
       note.textContent = "Não foi possível copiar o código.";
     }
   });
   cancel.addEventListener("click", () => {
-    close(pending);
+    close(pending, null, "Cancelado neste dispositivo");
     paste.value = "";
     note.textContent = "Conexão cancelada.";
   });

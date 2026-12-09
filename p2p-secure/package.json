@@ -1,6 +1,6 @@
 {
   "name": "p2p-secure-chat",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "author": "P2P Secure Chat",
   "description": "Chat desktop P2P com libp2p e Noise",
   "main": "src/ui/main.js",

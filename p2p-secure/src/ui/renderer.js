@@ -602,7 +602,21 @@ async function init() {
   elFpText = document.getElementById("fp-text");
   elFpClose = document.getElementById("fp-close");
   elBtnNewConversation = document.getElementById("btn-new-conversation");
+  const diagnostics = window.createDiagnostics();
+  for (const button of document.querySelectorAll("[data-copy-diagnostics]")) {
+    button.addEventListener("click", async () => {
+      let message = "Não foi possível copiar o diagnóstico.";
+      try {
+        if (await window.secureAPI.invoke("diagnostics:copy", await diagnostics.report())) {
+          message = "Diagnóstico copiado.";
+        }
+      } catch { /* A mensagem é exibida abaixo. */ }
+      if (button.closest("dialog")) document.getElementById("diagnostics-feedback").textContent = message;
+      else showToast(message);
+    });
+  }
   calls = window.createCallControls({
+    diagnostics,
     displayName,
     showToast,
     useInvite: peerId => invites.isConnected(peerId),
@@ -613,6 +627,7 @@ async function init() {
     },
   });
   invites = window.createInviteControls({
+    diagnostics,
     async onOpen(peerId) {
       showToast("Conexão direta estabelecida");
       await selectPeer(peerId);
