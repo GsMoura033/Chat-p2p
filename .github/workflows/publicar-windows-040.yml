@@ -1,0 +1,42 @@
+name: Publicar Windows 0.4.0
+
+on:
+  push:
+    branches:
+      - codex/publicar-v0.4.0
+
+jobs:
+  publish:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 6d86206a803db24cb280efd74ea261a379ed09c9
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Instalar dependências e compilar
+        working-directory: p2p-secure
+        shell: pwsh
+        run: |
+          npm ci --no-audit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build -- --win portable --x64 --publish never "-c.compression=normal" "-c.portable.artifactName=Chat-P2P-0.4.0-x64.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash dist/Chat-P2P-0.4.0-x64.exe -Algorithm SHA256
+      - name: Publicar executável
+        working-directory: p2p-secure
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $asset = 'dist/Chat-P2P-0.4.0-x64.exe'
+          gh release upload v0.4.0 $asset --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit v0.4.0 --draft=false --prerelease --repo $env:GITHUB_REPOSITORY
+          exit $LASTEXITCODE
