@@ -11,26 +11,32 @@
 <body>
   <div id="app">
     <div id="sidebar">
-      <div id="my-info">
-        <div class="label">Meu PeerID</div>
-        <div id="peer-id-display">Carregando...</div>
-        <div id="my-addrs" aria-label="Copiar endereço para compartilhar"></div>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">↔</span>
+        <div><strong>Chat P2P</strong><span id="status-text" role="status">Inicializando…</span></div>
       </div>
 
-      <div id="connect-form">
-        <label for="peer-addr">Conectar a peer (multiaddr):</label>
-        <textarea id="peer-addr"
-                  placeholder="/ip4/192.168.x.x/tcp/PORT/p2p/12D3KooW..."
-                  rows="3"></textarea>
-        <button id="btn-connect" disabled>Conectar</button>
-      </div>
+      <button id="btn-new-conversation" class="primary" disabled>Nova conversa</button>
 
-      <div id="peers-section">
-        <h3>Contatos</h3>
-        <div id="peers-list">
-          <div class="empty-peers">Nenhum peer conectado</div>
+      <section id="peers-section" aria-labelledby="contacts-title">
+        <div class="list-heading"><h2 id="contacts-title">Contatos</h2><span id="peer-count"></span></div>
+        <div id="peers-list"></div>
+      </section>
+
+      <details id="advanced-connection">
+        <summary>Conectar por endereço</summary>
+        <div id="my-info">
+          <div class="label">Meu PeerID</div>
+          <div id="peer-id-display">Carregando…</div>
+          <div id="my-addrs" aria-label="Copiar endereço para compartilhar"></div>
         </div>
-      </div>
+        <div id="connect-form">
+          <label for="peer-addr">Endereço do contato</label>
+          <textarea id="peer-addr" placeholder="/ip4/…" rows="3"></textarea>
+          <button id="btn-connect" disabled>Conectar</button>
+        </div>
+      </details>
+      <button type="button" class="diagnostics-button" data-open-diagnostics>Ver diagnóstico</button>
     </div>
 
     <div id="chat-area">
@@ -40,7 +46,6 @@
           <div id="chat-peer-block">
             <div id="active-peer-display"></div>
             <input id="peer-nick-edit" class="hidden" type="text" maxlength="40" autocomplete="off" />
-            <div id="active-peer-id" class="hidden"></div>
           </div>
         </div>
 
@@ -75,26 +80,55 @@
         <audio id="call-audio" autoplay></audio>
       </section>
 
-      <div id="messages">
-        <div id="empty-state">
-          <p>Nenhuma conversa selecionada</p>
-          <small>Conecte a um peer usando o painel esquerdo</small>
-        </div>
-      </div>
+      <div id="messages" role="log" aria-label="Mensagens" aria-live="polite"></div>
 
       <div id="input-area">
         <input type="text" id="message-input"
                placeholder="Digite uma mensagem..."
                disabled maxlength="4096" autocomplete="off" />
-        <button id="btn-send" disabled>Enviar</button>
+        <button id="btn-send" class="primary" disabled>Enviar</button>
       </div>
     </div>
   </div>
 
-  <div id="status-bar">
-    <span id="status-text">Inicializando...</span>
-    <span id="peer-count">0 peers</span>
-  </div>
+  <dialog id="invite-dialog" aria-labelledby="invite-title">
+    <div class="dialog-heading">
+      <h2 id="invite-title">Nova conversa</h2>
+      <button id="btn-close-invite" class="icon-button" aria-label="Fechar">×</button>
+    </div>
+    <button id="btn-generate-invite" class="primary">Gerar convite</button>
+    <div id="invite-result" class="hidden">
+      <p id="invite-instructions"></p>
+      <button id="btn-copy-code" class="primary" type="button">Copiar código</button>
+    </div>
+    <form id="invite-form">
+      <label id="invite-input-label" for="invite-input">Código recebido</label>
+      <textarea id="invite-input" spellcheck="false" autocomplete="off" rows="3" maxlength="33000"
+                placeholder="Cole um convite ou uma resposta"></textarea>
+      <div class="dialog-actions">
+        <button id="btn-cancel-invite" type="button" class="hidden">Cancelar conexão</button>
+        <button id="btn-use-code" class="primary" type="submit">Usar código</button>
+      </div>
+    </form>
+    <p id="invite-status" role="status" aria-live="polite"></p>
+    <div class="diagnostics-actions">
+      <button type="button" class="diagnostics-button" data-open-diagnostics>Ver diagnóstico</button>
+    </div>
+  </dialog>
+
+  <dialog id="diagnostics-dialog" aria-labelledby="diagnostics-title">
+    <div class="dialog-heading">
+      <h2 id="diagnostics-title">Diagnóstico da conexão</h2>
+      <form method="dialog">
+        <button class="icon-button" aria-label="Fechar diagnóstico">×</button>
+      </form>
+    </div>
+    <textarea id="diagnostics-report" aria-label="Relatório da conexão" rows="12" readonly spellcheck="false"></textarea>
+    <div class="diagnostics-actions">
+      <button type="button" id="btn-copy-diagnostics" disabled>Copiar diagnóstico</button>
+      <span id="diagnostics-feedback" role="status"></span>
+    </div>
+  </dialog>
 
   <div id="toast" class="hidden" aria-live="polite"></div>
 
@@ -112,6 +146,9 @@
     </div>
   </div>
 
+  <script src="diagnostics.js"></script>
+  <script src="webrtc.js"></script>
+  <script src="invites.js"></script>
   <script src="calls.js"></script>
   <script src="renderer.js"></script>
 </body>

@@ -24,7 +24,6 @@ let elStatusText;
 let elPeerCount;
 let elChatHeaderLabel;
 let elActivePeerDisplay;
-let elActivePeerId;
 let elPeerNickEdit;
 let elBtnEditNick;
 let elBtnNickSave;
@@ -39,6 +38,8 @@ let elFpClose;
 
 let toastTimer = null;
 let calls;
+let invites;
+let elBtnNewConversation;
 
 function showToast(msg, ms = 3500) {
   elToast.textContent = msg;
@@ -59,7 +60,7 @@ function displayName(peerId) {
 }
 
 function peerPresence(peerId) {
-  return state.peerStatus.get(peerId) ?? "offline";
+  return invites?.isConnected(peerId) ? "online" : (state.peerStatus.get(peerId) ?? "offline");
 }
 
 function fmt(ts) {
@@ -162,41 +163,37 @@ function renderPeersList() {
   if (state.peers.size === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-peers";
-    empty.textContent = "Nenhum peer conectado";
+    empty.textContent = "Seus contatos aparecem aqui.";
     elPeersList.appendChild(empty);
-    elPeerCount.textContent = "0 peers";
+    elPeerCount.textContent = "";
     return;
   }
 
-  elPeerCount.textContent = [...state.peerStatus.values()].filter(status => status === "online").length + " online";
+  const onlineCount = [...state.peers.keys()].filter(peerId => peerPresence(peerId) === "online").length;
+  elPeerCount.textContent = onlineCount ? onlineCount + " online" : "";
 
   for (const [peerId] of state.peers) {
-    const item = document.createElement("div");
+    const item = document.createElement("button");
+    item.type = "button";
     item.className = "peer-item" + (peerId === state.activePeer ? " active" : "");
     item.dataset.peerId = peerId;
 
-    const titleRow = document.createElement("div");
-    titleRow.className = "peer-title-row";
+    const avatar = document.createElement("span");
+    avatar.className = "contact-avatar";
+    avatar.textContent = displayName(peerId).slice(0, 2).toUpperCase();
+    avatar.setAttribute("aria-hidden", "true");
 
-    const dot = document.createElement("span");
-    dot.className = "presence-dot " + peerPresence(peerId);
-    dot.title = peerPresence(peerId) === "online" ? "Online" : "Offline";
-
-    const idLine = document.createElement("div");
-    idLine.className = "peer-id";
-    idLine.textContent = displayName(peerId);
-    idLine.title = peerId;
-
-    titleRow.appendChild(dot);
-    titleRow.appendChild(idLine);
-
-    const statusLine = document.createElement("div");
-    statusLine.className = "peer-status";
+    const label = document.createElement("span");
+    label.className = "contact-label";
+    const name = document.createElement("strong");
+    name.textContent = displayName(peerId);
+    const status = document.createElement("span");
     const online = peerPresence(peerId) === "online";
-    statusLine.textContent = online ? "Online · conexão criptografada" : "Offline";
-
-    item.appendChild(titleRow);
-    item.appendChild(statusLine);
+    status.className = online ? "contact-online" : "contact-offline";
+    status.textContent = online ? "Online" : "Offline";
+    label.append(name, status);
+    item.append(avatar, label);
+    if (peerId === state.activePeer) item.setAttribute("aria-current", "true");
     item.addEventListener("click", () => { selectPeer(peerId); });
     elPeersList.appendChild(item);
   }
@@ -217,21 +214,18 @@ function renderActivePeerHeader() {
   elBtnNickCancel.classList.toggle("hidden", !hasActivePeer || !state.editingNick);
   elPeerNickEdit.classList.toggle("hidden", !hasActivePeer || !state.editingNick);
   elActivePeerDisplay.classList.toggle("hidden", !hasActivePeer || state.editingNick);
-  elActivePeerId.classList.toggle("hidden", !hasActivePeer);
 
   if (!hasActivePeer) {
-    elChatHeaderLabel.textContent = "Selecione um peer para conversar";
+    elChatHeaderLabel.textContent = "Conversas";
     elActivePeerDisplay.textContent = "";
     elActivePeerDisplay.title = "";
-    elActivePeerId.textContent = "";
     elPeerNickEdit.value = "";
     return;
   }
 
-  elChatHeaderLabel.textContent = "Conversa com:";
+  elChatHeaderLabel.textContent = canSend ? "Conexão criptografada" : "Contato offline";
   elActivePeerDisplay.textContent = displayName(peerId);
   elActivePeerDisplay.title = peerId;
-  elActivePeerId.textContent = peerId;
 
   if (state.editingNick) {
     elPeerNickEdit.value = state.contacts.get(peerId)?.nick ?? "";
@@ -308,12 +302,20 @@ function renderMessages() {
   if (!state.activePeer) {
     const empty = document.createElement("div");
     empty.id = "empty-state";
-    const p = document.createElement("p");
-    p.textContent = "Nenhuma conversa selecionada";
-    const s = document.createElement("small");
-    s.textContent = "Conecte a um peer usando o painel esquerdo";
-    empty.appendChild(p);
-    empty.appendChild(s);
+    const emblem = document.createElement("span");
+    emblem.className = "empty-mark";
+    emblem.textContent = "↔";
+    emblem.setAttribute("aria-hidden", "true");
+    const title = document.createElement("h1");
+    title.textContent = "Converse com um contato";
+    const text = document.createElement("p");
+    text.textContent = "Troque um convite e uma resposta para abrir uma conexão direta.";
+    const action = document.createElement("button");
+    action.className = "primary";
+    action.textContent = "Conectar com código";
+    action.disabled = !state.ready;
+    action.addEventListener("click", () => invites.open());
+    empty.append(emblem, title, text, action);
     elMessages.appendChild(empty);
     return;
   }
@@ -325,7 +327,7 @@ function renderMessages() {
     const p = document.createElement("p");
     p.textContent = "Nenhuma mensagem ainda";
     const s = document.createElement("small");
-    s.textContent = "Diga ola!";
+    s.textContent = "Envie a primeira mensagem.";
     empty.appendChild(p);
     empty.appendChild(s);
     elMessages.appendChild(empty);
@@ -440,6 +442,9 @@ function renderAddresses(info) {
 
 function showOnline(info) {
   state.ready = true;
+  elBtnNewConversation.disabled = false;
+  const emptyAction = elMessages.querySelector("#empty-state .primary");
+  if (emptyAction) emptyAction.disabled = false;
   renderAddresses(info);
   elBtnConnect.disabled = state.connecting;
   elStatusText.textContent = "Rede P2P ativa";
@@ -509,7 +514,11 @@ function handleSend() {
   appendMsg(msg);
   scrollToBottom();
 
-  window.secureAPI.send("chat:send", { to: state.activePeer, text, id });
+  if (invites.isConnected(state.activePeer)) {
+    void invites.sendMessage(state.activePeer, { text, id });
+  } else {
+    window.secureAPI.send("chat:send", { to: state.activePeer, text, id });
+  }
   elMessageInput.value = "";
 }
 
@@ -546,6 +555,28 @@ function handleCancelNickEdit() {
   renderActivePeerHeader();
 }
 
+function receiveChat({ from, text, ts, encrypted, id }) {
+  ensurePeer(from, ts);
+  renderPeersList();
+
+  const msg = { id, peerId: from, from, text, ts, encrypted: !!encrypted };
+  addToHistory(from, msg);
+  window.secureAPI.send("notify:message", {
+    title: displayName(from),
+    peerId: from,
+  });
+
+  if (state.activePeer === from) {
+    const empty = document.getElementById("empty-state");
+    if (empty) empty.remove();
+    appendMsg(msg);
+    scrollToBottom();
+  } else {
+    renderPeersList();
+    showToast("Nova mensagem de " + displayName(from));
+  }
+}
+
 async function init() {
   elPeerIdDisplay = document.getElementById("peer-id-display");
   elMyAddrs = document.getElementById("my-addrs");
@@ -559,7 +590,6 @@ async function init() {
   elPeerCount = document.getElementById("peer-count");
   elChatHeaderLabel = document.getElementById("chat-header-label");
   elActivePeerDisplay = document.getElementById("active-peer-display");
-  elActivePeerId = document.getElementById("active-peer-id");
   elPeerNickEdit = document.getElementById("peer-nick-edit");
   elBtnEditNick = document.getElementById("btn-edit-nick");
   elBtnNickSave = document.getElementById("btn-save-nick");
@@ -571,7 +601,38 @@ async function init() {
   elFpQr = document.getElementById("fp-qr");
   elFpText = document.getElementById("fp-text");
   elFpClose = document.getElementById("fp-close");
-  calls = window.createCallControls({ displayName, showToast });
+  elBtnNewConversation = document.getElementById("btn-new-conversation");
+  const diagnostics = window.createDiagnostics();
+  diagnostics.bindReport();
+  calls = window.createCallControls({
+    diagnostics,
+    displayName,
+    showToast,
+    useInvite: peerId => invites.isConnected(peerId),
+    async sendSignal(peerId, event) {
+      if (invites.isConnected(peerId)) return invites.sendSignal(peerId, event);
+      const result = await window.secureAPI.invoke("call:signal", { peerId, event });
+      if (!result?.ok) throw new Error(result?.error ?? "O sinal da chamada falhou.");
+    },
+  });
+  invites = window.createInviteControls({
+    diagnostics,
+    async onOpen(peerId) {
+      showToast("Conexão direta estabelecida");
+      await selectPeer(peerId);
+    },
+    onClose(peerId) {
+      if (peerPresence(peerId) === "offline") calls.peerDisconnected(peerId);
+      renderPeersList();
+      renderActivePeerHeader();
+    },
+    onMessage: receiveChat,
+    onStatus: updateMsgStatus,
+    onCall: calls.receive,
+    showToast,
+  });
+  elBtnNewConversation.addEventListener("click", () => invites.open());
+  renderMessages();
 
   elBtnConnect.addEventListener("click", handleConnect);
   elBtnSend.addEventListener("click", handleSend);
@@ -620,6 +681,7 @@ async function init() {
 
   window.secureAPI.on("daemon:offline", ({ error }) => {
     state.ready = false;
+    elBtnNewConversation.disabled = true;
     elBtnConnect.disabled = true;
     elMyAddrs.replaceChildren();
     elStatusText.textContent = error;
@@ -644,32 +706,16 @@ async function init() {
 
   window.secureAPI.on("peer:disconnected", ({ peerId }) => {
     setPeerPresence(peerId, "offline");
-    if (state.activePeer === peerId) appendSystemMsg("Contato offline");
+    if (peerPresence(peerId) === "offline") {
+      calls.peerDisconnected(peerId);
+      if (state.activePeer === peerId) appendSystemMsg("Contato offline");
+    }
     renderPeersList();
     renderActivePeerHeader();
   });
 
-  window.secureAPI.on("chat:receive", ({ from, text, ts, encrypted, id }) => {
-    ensurePeer(from, ts);
-    renderPeersList();
-
-    const msg = { id, peerId: from, from, text, ts, encrypted: !!encrypted };
-    addToHistory(from, msg);
-    window.secureAPI.send("notify:message", {
-      title: displayName(from),
-      peerId: from,
-    });
-
-    if (state.activePeer === from) {
-      const empty = document.getElementById("empty-state");
-      if (empty) empty.remove();
-      appendMsg(msg);
-      scrollToBottom();
-    } else {
-      renderPeersList();
-      showToast("Nova mensagem de " + displayName(from));
-    }
-  });
+  window.secureAPI.on("chat:receive", receiveChat);
+  window.secureAPI.on("call:signal", calls.receive);
 
   window.secureAPI.on("chat:status", ({ peerId, id, status }) => {
     updateMsgStatus(peerId, id, status);

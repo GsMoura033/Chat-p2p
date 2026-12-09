@@ -1,6 +1,6 @@
 {
   "name": "p2p-secure-chat",
-  "version": "0.3.0",
+  "version": "0.4.3",
   "author": "P2P Secure Chat",
   "description": "Chat desktop P2P com libp2p e Noise",
   "main": "src/ui/main.js",
@@ -23,6 +23,7 @@
     "@libp2p/identify": "^4.0.0",
     "@libp2p/interface": "^3.1.0",
     "@libp2p/noise": "^1.0.0",
+    "@libp2p/peer-id": "^6.0.19",
     "@libp2p/tcp": "^11.0.0",
     "@libp2p/websockets": "^10.0.0",
     "@libp2p/yamux": "^8.0.10",

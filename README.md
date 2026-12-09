@@ -1,6 +1,6 @@
 # P2P Secure Chat
 
-Chat desktop com texto, voz e vídeo para duas pessoas. O Electron roda a interface e um worker gerencia as conexões libp2p. Cada mensagem viaja por uma conexão Noise autenticada pelo PeerID do destino, inclusive quando passa por um relay.
+Chat desktop com texto, voz e vídeo para duas pessoas. Os convites abrem uma conexão WebRTC autenticada pelos PeerIDs. A conexão por endereço usa libp2p com Noise.
 
 ## Instalação
 
@@ -13,10 +13,26 @@ npm ci
 npm start
 ```
 
-## Conectar dois computadores na mesma rede
+## Iniciar uma conversa por código
+
+1. Abra a versão 0.4 nos dois computadores. No primeiro app, clique em **Nova conversa**, **Gerar convite** e **Copiar convite**. Envie o código ao contato por um canal confiável.
+2. No segundo app, abra **Nova conversa**, cole o convite em **Código recebido** e clique em **Usar código**. Clique em **Copiar resposta** e envie a resposta de volta.
+3. No primeiro app, cole a resposta no mesmo painel e clique em **Usar código**. Mantenha ambos os apps abertos durante a troca. Quem gerou o convite tem 10 minutos para colar a resposta. O outro computador usa seu próprio relógio durante a tentativa de conexão.
+
+Texto, voz e vídeo usam WebRTC direto entre os computadores. O app usa o servidor STUN público do Google para descobrir endereços. O STUN participa da descoberta e o tráfego da conversa segue entre os contatos. Use `P2P_STUN_URL` para escolher o servidor ou defina a variável com valor vazio para usar apenas candidatos locais. O histórico local pode ser aberto depois de reconectar ao mesmo PeerID.
+
+O código leva os dados temporários necessários para negociar a conexão. Quando as duas redes bloqueiam todos os caminhos diretos, o convite pode falhar. Nesse caso, a conexão por endereço ainda oferece o relay opcional para texto.
+
+## Investigar uma falha de conexão
+
+Depois de uma tentativa, clique em **Ver diagnóstico** no painel **Nova conversa** ou na barra lateral. O texto fica visível e pode ser selecionado se **Copiar diagnóstico** falhar. Compare os relatórios dos dois computadores pelo identificador curto do teste. O relatório mostra a validação do código, a coleta de candidatos ICE e as verificações enviadas e recebidas. Para chamadas, também indica problemas de permissão ou disponibilidade do microfone e da câmera.
+
+O app mantém as três tentativas WebRTC mais recentes em memória até fechar. O texto copiado omite mensagens, endereços IP, códigos de convite e credenciais. A comparação ajuda a localizar a etapa da falha, embora nem sempre identifique qual equipamento filtrou o tráfego.
+
+## Conectar por endereço na mesma rede
 
 1. Abra o Chat P2P nos dois computadores.
-2. Em um deles, clique em um endereço **Conexão direta** na barra lateral para copiá-lo.
+2. Abra **Conectar por endereço** na barra lateral e copie um endereço **Conexão direta** de um dos apps.
 3. Cole o endereço completo no outro app e clique em **Conectar**.
 4. Envie uma mensagem. Dois sinais de confirmação indicam que o contato recebeu e salvou a mensagem no histórico local.
 
@@ -30,9 +46,9 @@ No PowerShell, rode `$env:P2P_DATA_DIR = "$env:LOCALAPPDATA\P2PSecureChat-Teste"
 
 ## Ligar por voz ou vídeo
 
-Abra a conversa de um contato conectado diretamente e escolha **Ligar** ou **Vídeo**. O microfone e a câmera começam a ser usados depois que o destinatário aceita. As chamadas usam WebRTC com mídia cifrada entre os dois computadores. O convite e os dados da chamada passam pela conexão direta libp2p autenticada pelo PeerID.
+Abra a conversa de um contato conectado diretamente e escolha **Ligar** ou **Vídeo**. O microfone e a câmera começam a ser usados depois que o destinatário aceita. As chamadas usam WebRTC com mídia cifrada entre os dois computadores. A sinalização usa o canal de dados do convite ou a conexão direta libp2p, conforme o modo já conectado.
 
-### Redes diferentes sem VPS
+### Redes diferentes com conexão por endereço
 
 Para abrir a conversa direta entre redes, pelo menos um dos computadores precisa ter uma porta acessível ao outro. Isso funciona com IPv6 público ou com IPv4 público e encaminhamento de porta no roteador. Por exemplo, em Linux ou macOS:
 
@@ -65,7 +81,7 @@ O app oferece conversa enquanto ambos estão online. Se o circuito cair ou chega
 
 ## Atualizar o app
 
-Atualize os dois computadores para a versão 0.3 para usar chamadas. O texto continua interoperável com a versão 0.2. A atualização usa o PeerID existente em `libp2p.key`, lê o formato anterior do histórico e só grava o novo formato quando a conversa recebe ou envia outra mensagem. Antes de atualizar, copie o diretório de dados se quiser guardar um backup.
+Atualize os dois computadores para a versão 0.4 para usar convites. A conexão por endereço mantém compatibilidade com texto e chamadas da versão 0.3. A atualização usa o PeerID existente em `libp2p.key`, lê o formato anterior do histórico e só grava o novo formato quando a conversa recebe ou envia outra mensagem. Antes de atualizar, copie o diretório de dados se quiser guardar um backup.
 
 O perfil padrão fica em `~/.p2p-secure` no Linux e macOS e em `%USERPROFILE%\.p2p-secure` no Windows. Ele guarda `libp2p.key`, `device.key`, `contacts.json` e os arquivos de histórico cifrados em `chats/`. O histórico é cifrado com uma chave derivada do segredo local. Mantenha o perfil privado.
 
