@@ -70,6 +70,10 @@ window.createDiagnostics = function createDiagnostics() {
       record.events.push(`+${((performance.now() - started) / 1000).toFixed(1)} s  ${event}`);
     }
 
+    function remoteOffer(sdp) {
+      record.offeredRemote = candidatesIn(sdp);
+    }
+
     function sample() {
       if (!pc || pc.connectionState === "closed") return;
       if (sampling) return sampling;
@@ -121,7 +125,7 @@ window.createDiagnostics = function createDiagnostics() {
     }
 
     identify(role, id);
-    return { identify, note, attach, finish };
+    return { identify, note, remoteOffer, attach, finish };
   }
 
   async function report() {
@@ -136,6 +140,8 @@ window.createDiagnostics = function createDiagnostics() {
         title,
         "Candidatos ICE locais: " + (record.local || "ainda indisponíveis"),
         "Candidatos ICE remotos: " + (record.remote || "ainda indisponíveis"),
+        ...(record.offeredRemote && record.offeredRemote !== record.remote
+          ? ["Candidatos ICE no convite: " + record.offeredRemote] : []),
         "Erros de servidor ICE observados: " + (errors || "nenhum"),
         "Pares ICE (local → remoto; — = sem dado):",
         ...(record.pairs.length ? record.pairs.map(pair => "  " + pair) : ["  sem dados de verificações"]),

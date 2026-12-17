@@ -8,6 +8,7 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
   const paste = byId("invite-input");
   const submit = byId("btn-use-code");
   const copy = byId("btn-copy-code");
+  const start = byId("btn-start-invite");
   const result = byId("invite-result");
   const cancel = byId("btn-cancel-invite");
   const note = byId("invite-status");
@@ -24,11 +25,13 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     byId("invite-input-label").textContent = pending?.kind === "offer" ? "Código de resposta" : "Código recebido";
     paste.placeholder = pending?.kind === "offer" ? "Cole a resposta do contato" : "Cole um convite ou uma resposta";
     cancel.classList.toggle("hidden", !pending);
+    start.classList.toggle("hidden", !pending?.remoteCandidates?.length);
+    start.disabled = busy;
     if (pending?.code) {
       copy.textContent = pending.kind === "offer" ? "Copiar convite" : "Copiar resposta";
       byId("invite-instructions").textContent = pending.kind === "offer"
         ? "Envie o convite por um canal confiável. Depois cole aqui a resposta que receber."
-        : "Envie a resposta para quem criou o convite e mantenha o app aberto.";
+        : "Envie a resposta e mantenha o app aberto. Se preciso, clique em Iniciar tentativa direta enquanto o contato usa a resposta.";
     }
   }
 
@@ -164,6 +167,34 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     }, 40000);
   }
 
+  function deferCandidates(sdp) {
+    const candidates = [];
+    let sdpMLineIndex = -1;
+    const lines = sdp.split("\r\n").filter(line => {
+      if (line.startsWith("m=")) sdpMLineIndex++;
+      if (line === "a=end-of-candidates") return false;
+      if (!line.startsWith("a=candidate:")) return true;
+      candidates.push({ candidate: line.slice(2), sdpMLineIndex });
+      return false;
+    });
+    return { sdp: lines.join("\r\n"), candidates };
+  }
+
+  async function startDirectChecks() {
+    const session = pending;
+    if (!session?.remoteCandidates?.length) return;
+    const candidates = session.remoteCandidates;
+    session.remoteCandidates = null;
+    session.diagnostic.note("Verificações diretas iniciadas neste dispositivo");
+    watchConnection(session);
+    try {
+      await Promise.all(candidates.map(candidate => session.pc.addIceCandidate(candidate)));
+      if (pending === session) note.textContent = "Conectando diretamente…";
+    } catch {
+      close(session, "Não foi possível iniciar as verificações diretas.", "Falha ao aplicar candidatos remotos");
+    }
+  }
+
   async function acceptCode() {
     const code = paste.value.replace(/\s/g, "");
     const diagnostic = pending?.diagnostic ?? diagnostics.start("invite");
@@ -202,7 +233,12 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     if (pending) throw new Error("Cancele o convite atual para aceitar outro.");
     const session = await newSession("answer", invite.id, invite.expires, invite.peerId, diagnostic);
     session.pc.addEventListener("datachannel", ({ channel }) => bindChannel(session, channel));
-    await session.pc.setRemoteDescription({ type: "offer", sdp: invite.sdp });
+    // Os candidatos do convite são ativados sob demanda. Enquanto o código é
+    // trocado, a conexão pode receber verificações sem iniciar o prazo do ICE.
+    const { sdp: offer, candidates } = deferCandidates(invite.sdp);
+    session.remoteCandidates = candidates;
+    diagnostic.remoteOffer(invite.sdp);
+    await session.pc.setRemoteDescription({ type: "offer", sdp: offer });
     const sdp = await window.gatherLocalSdp(session.pc, await session.pc.createAnswer(), session.abort.signal);
     const offerHash = await hashCode(code);
     const { code: answer } = await request("invite:make", {
@@ -212,6 +248,7 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     session.code = answer;
     paste.value = "";
     diagnostic.note("Resposta pronta para copiar");
+    diagnostic.note("Aguardando verificações do outro dispositivo");
     note.textContent = "Resposta criada. Copie e envie ao contato.";
   }
 
@@ -265,6 +302,7 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
   }
 
   generate.addEventListener("click", () => { void perform(createCode); });
+  start.addEventListener("click", () => { void perform(startDirectChecks); });
   byId("invite-form").addEventListener("submit", event => {
     event.preventDefault();
     void perform(acceptCode);
