@@ -138,7 +138,9 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     if (turnEnabled) diagnostic.note("TURN habilitado para esta tentativa");
     const pc = new RTCPeerConnection(config);
     session.pc = pc;
-    diagnostic.attach(pc);
+    diagnostic.attach(pc, kind === "answer" ? () => {
+      if (session.code) void startDirectChecks(session, "Verificações iniciadas após receber uma verificação do contato");
+    } : undefined);
     pc.addEventListener("connectionstatechange", () => {
       clearTimeout(session.disconnectTimer);
       if (pc.connectionState === "failed") {
@@ -187,13 +189,13 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     return { sdp: lines.join("\r\n"), candidates };
   }
 
-  async function startDirectChecks() {
-    const session = pending;
-    if (!session?.remoteCandidates?.length) return;
+  async function startDirectChecks(session, reason) {
+    if (session !== pending || !session?.remoteCandidates?.length) return;
     const candidates = session.remoteCandidates;
     session.remoteCandidates = null;
-    session.diagnostic.note("Verificações iniciadas neste dispositivo");
+    session.diagnostic.note(reason);
     watchConnection(session);
+    render();
     try {
       await Promise.all(candidates.map(candidate => session.pc.addIceCandidate(candidate)));
       if (pending === session) note.textContent = "Conectando…";
@@ -240,8 +242,8 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     if (pending) throw new Error("Cancele o convite atual para aceitar outro.");
     const session = await newSession("answer", invite.id, invite.expires, invite.peerId, diagnostic);
     session.pc.addEventListener("datachannel", ({ channel }) => bindChannel(session, channel));
-    // Os candidatos do convite são ativados sob demanda. Enquanto o código é
-    // trocado, a conexão pode receber verificações sem iniciar o prazo do ICE.
+    // Adia o envio das verificações até o navegador receber uma do contato
+    // ou o usuário iniciar a tentativa manualmente.
     const { sdp: offer, candidates } = deferCandidates(window.remoteIceSdp(invite.sdp, session.turnEnabled));
     session.remoteCandidates = candidates;
     diagnostic.remoteOffer(invite.sdp);
@@ -309,7 +311,10 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
   }
 
   generate.addEventListener("click", () => { void perform(createCode); });
-  start.addEventListener("click", () => { void perform(startDirectChecks); });
+  start.addEventListener("click", () => {
+    const session = pending;
+    void perform(() => startDirectChecks(session, "Verificações iniciadas neste dispositivo"));
+  });
   byId("invite-form").addEventListener("submit", event => {
     event.preventDefault();
     void perform(acceptCode);

@@ -57,6 +57,7 @@ window.createDiagnostics = function createDiagnostics() {
     let polling;
     let sampling;
     let stopped = false;
+    let onIncomingCheck;
     attempts.push(record);
     if (attempts.length > 3) attempts.shift();
 
@@ -82,13 +83,16 @@ window.createDiagnostics = function createDiagnostics() {
       sampling = pc.getStats().then(stats => {
         const pairs = icePairs(stats);
         if (pairs.length) record.pairs = pairs;
+        if (!stopped && onIncomingCheck && [...stats.values()].some(stat =>
+          stat.type === "candidate-pair" && stat.requestsReceived > 0)) onIncomingCheck();
       }).catch(() => {}).finally(() => { sampling = null; });
       return sampling;
     }
     record.refresh = sample;
 
-    function attach(connection) {
+    function attach(connection, incomingCheck) {
       pc = connection;
+      onIncomingCheck = incomingCheck;
       note("WebRTC iniciado");
       for (const [event, key, label] of [
         ["icegatheringstatechange", "iceGatheringState", "Coleta ICE"],
