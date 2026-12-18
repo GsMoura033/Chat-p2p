@@ -23,6 +23,8 @@ Quem responde pode aguardar o contato usar o código. Se as duas redes exigirem 
 
 Texto, voz e vídeo usam WebRTC. O app usa o servidor STUN público do Google para descobrir endereços para o convite. Use `P2P_STUN_URL` para escolher o servidor ou defina a variável com valor vazio para desativar STUN. O histórico local pode ser aberto depois de reconectar ao mesmo PeerID.
 
+Se um dos participantes tem um endereço público, use `P2P_WEBRTC_UDP_RANGE=50060-50079` nesse dispositivo para limitar as portas UDP locais do WebRTC. A faixa precisa estar acessível no firewall desse dispositivo durante o teste. Use o endereço público do participante e deixe o TURN desativado ao verificar a rota direta. Em um contêiner com rede bridge, a faixa UDP também precisa ser encaminhada ao contêiner.
+
 ## Usar TURN em redes restritas
 
 O WebRTC tenta usar rotas diretas e pode escolher a rota TURN quando ela está disponível. O servidor encaminha o tráfego WebRTC cifrado e pode observar metadados, como endereços e volume de tráfego.

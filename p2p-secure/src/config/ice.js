@@ -33,4 +33,15 @@ function iceConfiguration(env = process.env, defaultStun = "", turn = environmen
   return { iceServers };
 }
 
-module.exports = { iceConfiguration, environmentTurn, turnServer };
+function udpPortRange(value) {
+  if (!value?.trim()) return undefined;
+  const match = /^(\d{1,5})-(\d{1,5})$/.exec(value.trim());
+  const min = Number(match?.[1]);
+  const max = Number(match?.[2]);
+  if (!match || min < 1024 || max > 65535 || min > max) {
+    throw new Error("P2P_WEBRTC_UDP_RANGE deve indicar uma faixa entre 1024 e 65535, como 50060-50079.");
+  }
+  return { min, max };
+}
+
+module.exports = { iceConfiguration, environmentTurn, turnServer, udpPortRange };

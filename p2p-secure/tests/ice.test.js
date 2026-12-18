@@ -2,7 +2,15 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { iceConfiguration, turnServer } = require("../src/config/ice.js");
+const { iceConfiguration, turnServer, udpPortRange } = require("../src/config/ice.js");
+
+test("a faixa UDP fixa é opcional e valida os limites", () => {
+  assert.equal(udpPortRange(undefined), undefined);
+  assert.deepEqual(udpPortRange("50060-50079"), { min: 50060, max: 50079 });
+  for (const invalid of ["80-90", "50079-50060", "50060-65536", "50060"]) {
+    assert.throws(() => udpPortRange(invalid), /P2P_WEBRTC_UDP_RANGE/);
+  }
+});
 
 test("TURN é opcional e mantém os candidatos diretos disponíveis", () => {
   const stun = "stun:stun.example.com:3478";

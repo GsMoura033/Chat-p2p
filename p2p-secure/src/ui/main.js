@@ -6,7 +6,7 @@ const { randomUUID } = require("node:crypto");
 const { fileURLToPath, pathToFileURL } = require("node:url");
 const { Worker } = require("node:worker_threads");
 const QRCode = require("qrcode");
-const { iceConfiguration, environmentTurn, turnServer } = require("../config/ice.js");
+const { iceConfiguration, environmentTurn, turnServer, udpPortRange } = require("../config/ice.js");
 const { DATA_DIR } = require("../config/paths.js");
 
 if (process.env.P2P_DATA_DIR) app.setPath("userData", path.join(DATA_DIR, "electron"));
@@ -115,6 +115,7 @@ function request(type, data, timeout = 5000) {
 }
 
 function createWindow() {
+  const portRange = udpPortRange(process.env.P2P_WEBRTC_UDP_RANGE);
   mainWindow = new BrowserWindow({
     width: 1024,
     height: 760,
@@ -128,6 +129,7 @@ function createWindow() {
       sandbox: true,
     },
   });
+  if (portRange) mainWindow.webContents.setWebRTCUDPPortRange(portRange);
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   mainWindow.webContents.on("will-navigate", event => event.preventDefault());
   mainWindow.loadURL(entryURL);
