@@ -577,6 +577,53 @@ function receiveChat({ from, text, ts, encrypted, id }) {
   }
 }
 
+function bindTurnSettings() {
+  const dialog = document.getElementById("turn-dialog");
+  const form = document.getElementById("turn-form");
+  const status = document.getElementById("turn-status");
+  const disable = document.getElementById("btn-turn-disable");
+  const activate = form.querySelector("button[type=submit]");
+  const api = window.secureAPI;
+
+  function update(result) {
+    status.textContent = result?.error ?? (result?.enabled ? "TURN configurado." : "TURN desativado.");
+    disable.disabled = !result?.enabled && !result?.error;
+  }
+
+  async function configure(value) {
+    activate.disabled = disable.disabled = true;
+    try {
+      const result = await api.invoke("turn:set", value);
+      update(result);
+      if (!result?.error) form.reset();
+    } catch {
+      update({ error: "Não foi possível atualizar a configuração TURN." });
+    } finally {
+      activate.disabled = false;
+    }
+  }
+
+  document.getElementById("btn-turn-settings").addEventListener("click", async () => {
+    status.textContent = "";
+    disable.disabled = true;
+    activate.disabled = true;
+    dialog.showModal();
+    try {
+      update(await api.invoke("turn:status"));
+    } catch {
+      update({ error: "Não foi possível ler a configuração TURN." });
+    } finally {
+      activate.disabled = false;
+    }
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    void configure(Object.fromEntries(new FormData(form)));
+  });
+  disable.addEventListener("click", () => { void configure(null); });
+  dialog.addEventListener("close", () => form.reset());
+}
+
 async function init() {
   elPeerIdDisplay = document.getElementById("peer-id-display");
   elMyAddrs = document.getElementById("my-addrs");
@@ -604,6 +651,7 @@ async function init() {
   elBtnNewConversation = document.getElementById("btn-new-conversation");
   const diagnostics = window.createDiagnostics();
   diagnostics.bindReport();
+  bindTurnSettings();
   calls = window.createCallControls({
     diagnostics,
     displayName,
@@ -617,8 +665,10 @@ async function init() {
   });
   invites = window.createInviteControls({
     diagnostics,
-    async onOpen(peerId) {
-      showToast("Conexão direta estabelecida");
+    async onOpen(peerId, pc) {
+      const route = await window.webRtcRoute(pc);
+      if (!invites.isConnected(peerId)) return;
+      showToast(route === "turn" ? "Conversa conectada via TURN" : "Conversa conectada");
       await selectPeer(peerId);
     },
     onClose(peerId) {

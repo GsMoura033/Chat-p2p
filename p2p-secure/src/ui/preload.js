@@ -11,6 +11,7 @@ const ALLOWED_INVOKE = [
   "daemon:info", "address:copy", "identity:getFingerprint", "peers:list", "peer:connect",
   "chat:history", "contacts:list", "contacts:save", "contacts:remove", "call:ice", "call:signal",
   "invite:make", "invite:read", "invite:record", "invite:copy", "diagnostics:copy",
+  "turn:status", "turn:set",
 ];
 
 contextBridge.exposeInMainWorld("secureAPI", {

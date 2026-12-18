@@ -104,13 +104,18 @@ window.createCallControls = function createCallControls({ diagnostics, displayNa
       case "connected":
         clearTimeout(call.timer);
         changePhase(call, "connected", "Em chamada");
+        void window.webRtcRoute(call.pc).then(route => {
+          if (current === call && call.phase === "connected" && route === "turn") {
+            changePhase(call, "connected", "Em chamada via TURN");
+          }
+        });
         break;
       case "disconnected":
         changePhase(call, "reconnecting", "Reconectando…");
         deadline(call, 10000, "A conexão da chamada caiu.");
         break;
       case "failed":
-        finish(call, "O WebRTC não conseguiu conectar diretamente entre essas redes.", "end", "WebRTC falhou");
+        finish(call, "O WebRTC não conseguiu conectar a chamada. Consulte o diagnóstico.", "end", "WebRTC falhou");
         break;
     }
   }
@@ -140,6 +145,8 @@ window.createCallControls = function createCallControls({ diagnostics, displayNa
     }
 
     call.local = stream;
+    call.turnEnabled = result.turnEnabled;
+    if (call.turnEnabled) call.diagnostic.note("TURN habilitado para esta tentativa");
     const pc = new RTCPeerConnection(result.config);
     call.pc = pc;
     call.diagnostic.attach(pc);
@@ -210,24 +217,24 @@ window.createCallControls = function createCallControls({ diagnostics, displayNa
       deadline(call, invitationMs, "Tempo excedido ao conectar a chamada.");
       run(call, async () => {
         const pc = await prepare(call);
-        const sdp = await window.gatherLocalSdp(pc, await pc.createOffer(), call.abort.signal);
+        const sdp = await window.gatherLocalSdp(pc, await pc.createOffer(), call.abort.signal, call.turnEnabled);
         changePhase(call, "waiting-answer", "Conectando…");
         await signal(call, "offer", { sdp });
       });
     }
     if (event.type === "offer" && call.phase === "waiting-offer") {
       changePhase(call, "connecting", "Conectando…");
-      deadline(call, invitationMs, "Nenhum caminho direto disponível para a chamada.");
+      deadline(call, invitationMs, "Nenhum caminho disponível para a chamada.");
       run(call, async () => {
-        await call.pc.setRemoteDescription({ type: "offer", sdp: event.sdp });
-        const sdp = await window.gatherLocalSdp(call.pc, await call.pc.createAnswer(), call.abort.signal);
+        await call.pc.setRemoteDescription({ type: "offer", sdp: window.remoteIceSdp(event.sdp, call.turnEnabled) });
+        const sdp = await window.gatherLocalSdp(call.pc, await call.pc.createAnswer(), call.abort.signal, call.turnEnabled);
         await signal(call, "answer", { sdp });
       });
     }
     if (event.type === "answer" && call.phase === "waiting-answer") {
       changePhase(call, "connecting", "Conectando…");
-      deadline(call, invitationMs, "Nenhum caminho direto disponível para a chamada.");
-      run(call, () => call.pc.setRemoteDescription({ type: "answer", sdp: event.sdp }));
+      deadline(call, invitationMs, "Nenhum caminho disponível para a chamada.");
+      run(call, () => call.pc.setRemoteDescription({ type: "answer", sdp: window.remoteIceSdp(event.sdp, call.turnEnabled) }));
     }
   }
 

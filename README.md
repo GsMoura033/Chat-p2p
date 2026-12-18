@@ -19,11 +19,21 @@ npm start
 2. No segundo app, abra **Nova conversa**, cole o convite em **Código recebido** e clique em **Usar código**. Clique em **Copiar resposta** e envie a resposta de volta.
 3. No primeiro app, cole a resposta no mesmo painel e clique em **Usar código**. Mantenha ambos os apps abertos durante a troca. Quem gerou o convite tem 10 minutos para colar a resposta. O outro computador usa seu próprio relógio durante a tentativa de conexão.
 
-Quem responde pode aguardar o contato usar o código. Se as duas redes exigirem que ambos iniciem a conexão, combinem o momento para a pessoa que respondeu clicar em **Iniciar tentativa direta** enquanto a outra clica em **Usar código**.
+Quem responde pode aguardar o contato usar o código. Se as duas redes exigirem que ambos iniciem a conexão, combinem o momento para a pessoa que respondeu clicar em **Iniciar tentativa direta** enquanto a outra clica em **Usar código**. Com TURN configurado, o botão passa a se chamar **Iniciar conexão**.
 
-Texto, voz e vídeo usam WebRTC direto entre os computadores. O app usa o servidor STUN público do Google para descobrir endereços. O STUN participa da descoberta e o tráfego da conversa segue entre os contatos. Use `P2P_STUN_URL` para escolher o servidor ou defina a variável com valor vazio para usar apenas candidatos locais. O histórico local pode ser aberto depois de reconectar ao mesmo PeerID.
+Texto, voz e vídeo usam WebRTC. O app usa o servidor STUN público do Google para descobrir endereços para o convite. Use `P2P_STUN_URL` para escolher o servidor ou defina a variável com valor vazio para desativar STUN. O histórico local pode ser aberto depois de reconectar ao mesmo PeerID.
 
-O código leva os dados temporários necessários para negociar a conexão. Quando as duas redes bloqueiam todos os caminhos diretos, o convite pode falhar. Nesse caso, a conexão por endereço ainda oferece o relay opcional para texto.
+## Usar TURN em redes restritas
+
+O WebRTC tenta usar rotas diretas e pode escolher a rota TURN quando ela está disponível. O servidor encaminha o tráfego WebRTC cifrado e pode observar metadados, como endereços e volume de tráfego.
+
+1. Use a versão 0.4.5 ou posterior nos dois dispositivos. Abra **Configurar TURN** na barra lateral.
+2. Informe a URL fornecida pelo responsável pelo servidor, como `turn:turn.exemplo.com:3478?transport=tcp` ou `turns:turn.exemplo.com:5349`, e as credenciais. Clique em **Ativar TURN**. A configuração digitada vale até fechar o aplicativo.
+3. Gere um convite novo ou conecte-se pelo endereço do contato. O diagnóstico mostra `relay` quando o WebRTC seleciona uma rota retransmitida. Durante uma chamada, o app também exibe **Em chamada via TURN** se essa rota for selecionada.
+
+Com um **Circuit Relay v2** configurado, conectar por um endereço que contém `/p2p-circuit/` permite trocar mensagens e sinalizar chamadas sem sincronizar manualmente a troca de códigos. Ative TURN nos dois computadores para liberar a sinalização de chamadas via Circuit Relay. A mídia das chamadas usa WebRTC e pode seguir por rota direta ou TURN.
+
+Para configurar TURN ao iniciar o app, use `P2P_TURN_URL`, `P2P_TURN_USERNAME` e `P2P_TURN_PASSWORD`. A URL pode conter uma lista separada por vírgulas. Use credenciais emitidas pelo seu servidor.
 
 ## Investigar uma falha de conexão
 
@@ -79,7 +89,7 @@ Para trocar mensagens quando a conexão direta estiver indisponível, use um ser
 
 4. No app que recebeu a configuração, copie o endereço identificado como **Relay** e envie-o ao outro contato. No outro app, cole esse endereço e clique em **Conectar**.
 
-O app oferece conversa enquanto ambos estão online. Se o circuito cair ou chegar ao limite do relay, conecte novamente usando o endereço atual do contato. Para iniciar uma chamada, cole o endereço direto do contato.
+O app oferece conversa enquanto ambos estão online. Se o circuito cair ou chegar ao limite do relay, conecte novamente usando o endereço atual do contato. Para iniciar uma chamada de uma conversa por Circuit Relay, ative TURN nos dois dispositivos.
 
 ## Atualizar o app
 

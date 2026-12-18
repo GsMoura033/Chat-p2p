@@ -27,11 +27,13 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     cancel.classList.toggle("hidden", !pending);
     start.classList.toggle("hidden", !pending?.remoteCandidates?.length);
     start.disabled = busy;
+    const startLabel = pending?.turnEnabled ? "Iniciar conexão" : "Iniciar tentativa direta";
+    start.textContent = startLabel;
     if (pending?.code) {
       copy.textContent = pending.kind === "offer" ? "Copiar convite" : "Copiar resposta";
       byId("invite-instructions").textContent = pending.kind === "offer"
         ? "Envie o convite por um canal confiável. Depois cole aqui a resposta que receber."
-        : "Envie a resposta e mantenha o app aberto. Se preciso, clique em Iniciar tentativa direta enquanto o contato usa a resposta.";
+        : `Envie a resposta e mantenha o app aberto. Se preciso, clique em ${startLabel} enquanto o contato usa a resposta.`;
     }
   }
 
@@ -118,7 +120,7 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
         render();
         dialog.close();
       }
-      onOpen(session.peerId);
+      onOpen(session.peerId, session.pc);
     }
     channel.addEventListener("open", opened);
     if (channel.readyState === "open") opened();
@@ -130,15 +132,20 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     pending = session;
     // Cada lado usa um prazo local. A validade do convite é conferida por quem o criou.
     session.timer = setTimeout(() => close(session, "O código expirou. Gere um novo convite.", "Convite expirado"), invitationMs);
-    const { config } = await request("call:ice", true);
+    const { config, turnEnabled } = await request("call:ice", true);
     session.abort.signal.throwIfAborted();
+    session.turnEnabled = turnEnabled;
+    if (turnEnabled) diagnostic.note("TURN habilitado para esta tentativa");
     const pc = new RTCPeerConnection(config);
     session.pc = pc;
     diagnostic.attach(pc);
     pc.addEventListener("connectionstatechange", () => {
       clearTimeout(session.disconnectTimer);
       if (pc.connectionState === "failed") {
-        close(session, "O código foi aceito, mas o WebRTC não encontrou uma rota direta entre os dispositivos.", "WebRTC falhou");
+        const message = turnEnabled
+          ? "O WebRTC não conseguiu conectar. Consulte o diagnóstico para conferir o TURN e os candidatos diretos."
+          : "O código foi aceito, mas o WebRTC não encontrou uma rota direta entre os dispositivos.";
+        close(session, message, "WebRTC falhou");
       }
       if (pc.connectionState === "disconnected") {
         session.disconnectTimer = setTimeout(() => close(session, "A conexão direta caiu.", "Limite de reconexão atingido"), 8000);
@@ -152,7 +159,7 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     diagnostic.note("Gerando convite");
     const session = await newSession("offer", crypto.randomUUID(), Date.now() + invitationMs, undefined, diagnostic);
     bindChannel(session, session.pc.createDataChannel("p2p-chat"));
-    const sdp = await window.gatherLocalSdp(session.pc, await session.pc.createOffer(), session.abort.signal);
+    const sdp = await window.gatherLocalSdp(session.pc, await session.pc.createOffer(), session.abort.signal, session.turnEnabled);
     const { code } = await request("invite:make", { kind: "offer", id: session.id, expires: session.expires, sdp });
     session.abort.signal.throwIfAborted();
     session.code = code;
@@ -185,11 +192,11 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     if (!session?.remoteCandidates?.length) return;
     const candidates = session.remoteCandidates;
     session.remoteCandidates = null;
-    session.diagnostic.note("Verificações diretas iniciadas neste dispositivo");
+    session.diagnostic.note("Verificações iniciadas neste dispositivo");
     watchConnection(session);
     try {
       await Promise.all(candidates.map(candidate => session.pc.addIceCandidate(candidate)));
-      if (pending === session) note.textContent = "Conectando diretamente…";
+      if (pending === session) note.textContent = "Conectando…";
     } catch {
       close(session, "Não foi possível iniciar as verificações diretas.", "Falha ao aplicar candidatos remotos");
     }
@@ -220,13 +227,13 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
       }
       session.abort.signal.throwIfAborted();
       session.peerId = invite.peerId;
-      await session.pc.setRemoteDescription({ type: "answer", sdp: invite.sdp });
+      await session.pc.setRemoteDescription({ type: "answer", sdp: window.remoteIceSdp(invite.sdp, session.turnEnabled) });
       diagnostic.note("Resposta aplicada no WebRTC");
       if (session.open) return;
       session.code = null;
       session.kind = "connecting";
       watchConnection(session);
-      note.textContent = "Conectando diretamente…";
+      note.textContent = "Conectando…";
       return;
     }
 
@@ -235,11 +242,11 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     session.pc.addEventListener("datachannel", ({ channel }) => bindChannel(session, channel));
     // Os candidatos do convite são ativados sob demanda. Enquanto o código é
     // trocado, a conexão pode receber verificações sem iniciar o prazo do ICE.
-    const { sdp: offer, candidates } = deferCandidates(invite.sdp);
+    const { sdp: offer, candidates } = deferCandidates(window.remoteIceSdp(invite.sdp, session.turnEnabled));
     session.remoteCandidates = candidates;
     diagnostic.remoteOffer(invite.sdp);
     await session.pc.setRemoteDescription({ type: "offer", sdp: offer });
-    const sdp = await window.gatherLocalSdp(session.pc, await session.pc.createAnswer(), session.abort.signal);
+    const sdp = await window.gatherLocalSdp(session.pc, await session.pc.createAnswer(), session.abort.signal, session.turnEnabled);
     const offerHash = await hashCode(code);
     const { code: answer } = await request("invite:make", {
       kind: "answer", id: session.id, expires: session.expires, sdp, offerHash,

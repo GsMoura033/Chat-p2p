@@ -2,6 +2,7 @@
 
 const { parentPort } = require("node:worker_threads");
 const { DATA_DIR } = require("../config/paths.js");
+const { environmentTurn } = require("../config/ice.js");
 const { createLibp2pNode, loadPrivateKey } = require("./libp2p-factory.js");
 const { createChatProtocol, MAX_TEXT_LENGTH } = require("./chat-protocol.js");
 const { registerCallProtocol, sendCallSignal, isDirectConnection } = require("./call-protocol.js");
@@ -16,6 +17,7 @@ const { loadContacts, saveContact, removeContact } = require("../persistence/con
 let node;
 let unlock;
 let stopping = false;
+let allowRelayedCalls = false;
 const peers = new PeerManager();
 const outgoing = new Map();
 const invitePeers = new Set();
@@ -91,7 +93,7 @@ function getOpenConnection(peer, directOnly = false) {
 
 async function signalCall(peerId, event) {
   const peer = peers.getPeerIdObj(peerId);
-  const connection = getOpenConnection(peer, true);
+  const connection = getOpenConnection(peer, !allowRelayedCalls);
   if (!connection) {
     if (getOpenConnection(peer)) throw new Error("Para ligar, conecte-se pelo endereço direto do contato.");
     throw new Error("O contato está offline.");
@@ -168,6 +170,9 @@ async function requestData(type, data) {
   switch (type) {
     case "peer:connect": return connect(data.addr);
     case "call:signal": return signalCall(data.peerId, data.event);
+    case "call:allow-relay":
+      allowRelayedCalls = data?.enabled === true;
+      return { ok: true };
     case "invite:make":
       inviteKey ??= await loadPrivateKey(DATA_DIR);
       return { code: await makeCode(data, inviteKey) };
@@ -224,10 +229,11 @@ async function start() {
   runRecovery();
   node = await createLibp2pNode();
   await chat.registerProtocol(node);
+  try { allowRelayedCalls = !!environmentTurn(process.env); } catch { /* O app relata a configuração inválida. */ }
   await registerCallProtocol(node, (peerId, event) => {
     if (!peers.has(peerId)) throw new Error("Contato indisponível.");
     emit("call:signal", { peerId, event });
-  });
+  }, () => allowRelayedCalls);
 
   node.addEventListener("peer:disconnect", ({ detail }) => {
     const peerId = detail.toString();

@@ -229,4 +229,16 @@ test("conversa por Circuit Relay v2 sem listar o relay como contato", { timeout:
   assert.deepEqual(await left.request("call:signal", { peerId: right.info.peerId, event: invite }), { ok: true });
   assert.deepEqual(await right.next("call:signal"), { peerId: left.info.peerId, event: invite });
 
+  // O relay também pode transportar sinalização quando os dois lados ativam TURN.
+  const caller = await peer(cleanups, path.join(root, "c"));
+  assert.equal((await caller.request("peer:connect", { addr: viaRelay })).ok, true);
+  await right.next("peer:connected", data => data.peerId === caller.info.peerId);
+  assert.deepEqual(await caller.request("call:allow-relay", { enabled: true }), { ok: true });
+  assert.equal((await caller.request("call:signal", { peerId: right.info.peerId, event: invite })).ok, false);
+  assert.deepEqual(await right.request("call:allow-relay", { enabled: true }), { ok: true });
+  assert.deepEqual(await caller.request("call:signal", { peerId: right.info.peerId, event: invite }), { ok: true });
+  assert.deepEqual(await right.next("call:signal", data => data.peerId === caller.info.peerId), {
+    peerId: caller.info.peerId,
+    event: invite,
+  });
 });

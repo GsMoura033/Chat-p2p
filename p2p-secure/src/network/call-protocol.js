@@ -26,10 +26,10 @@ function parseSignal(frame) {
   throw new Error("Sinal de chamada inválido.");
 }
 
-async function registerCallProtocol(node, onSignal) {
+async function registerCallProtocol(node, onSignal, allowRelayedCalls) {
   await node.handle(PROTOCOL, async (stream, connection) => {
-    if (!isDirectConnection(connection)) {
-      stream.abort(new Error("A chamada exige uma conexão direta."));
+    if (!isDirectConnection(connection) && !allowRelayedCalls()) {
+      stream.abort(new Error("O contato precisa ativar o TURN para chamadas por relay."));
       return;
     }
     const signal = AbortSignal.timeout(TIMEOUT_MS);
@@ -42,13 +42,13 @@ async function registerCallProtocol(node, onSignal) {
     } catch {
       // O stream já foi interrompido. SDP pode conter endereços privados.
     }
-  }, { maxInboundStreams: 4, maxOutboundStreams: 4 });
+  }, { maxInboundStreams: 4, maxOutboundStreams: 4, runOnLimitedConnection: true });
 }
 
 async function sendCallSignal(connection, event) {
   const frame = parseSignal(event);
   const signal = AbortSignal.timeout(TIMEOUT_MS);
-  const stream = await connection.newStream(PROTOCOL, { signal });
+  const stream = await connection.newStream(PROTOCOL, { signal, runOnLimitedConnection: true });
   await useStream(stream, signal, async () => {
     await writeFrame(stream, frame, signal);
     const reply = await readFrame(stream);

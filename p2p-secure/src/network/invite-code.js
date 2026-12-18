@@ -11,7 +11,7 @@ function checkedFields(data) {
       !Number.isSafeInteger(expires) || expires <= 0 ||
       typeof sdp !== "string" || sdp.length > 16000 || !sdp.startsWith("v=0\r\n") ||
       !/^m=application .+ UDP\/DTLS\/SCTP webrtc-datachannel\r$/m.test(sdp) ||
-      /^m=(?!application )/m.test(sdp) || /^a=candidate:.* typ relay(?: |\r)/m.test(sdp) ||
+      /^m=(?!application )/m.test(sdp) ||
       (kind === "answer" ? !/^[a-f\d]{64}$/.test(offerHash) : offerHash !== undefined)) {
     throw new Error("Código de conexão inválido.");
   }
