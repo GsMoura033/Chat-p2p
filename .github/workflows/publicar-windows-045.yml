@@ -49,6 +49,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $asset = 'dist/Chat-P2P-0.4.5-x64.exe'
-          gh release upload v0.4.5 $asset --repo $env:GITHUB_REPOSITORY
+          gh release upload v0.4.5 $asset --clobber --repo $env:GITHUB_REPOSITORY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           exit $LASTEXITCODE
