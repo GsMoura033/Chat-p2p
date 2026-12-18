@@ -31,7 +31,7 @@ O WebRTC tenta usar rotas diretas e pode escolher a rota TURN quando ela está d
 2. Informe a URL fornecida pelo responsável pelo servidor, como `turn:turn.exemplo.com:3478?transport=tcp` ou `turns:turn.exemplo.com:5349`, e as credenciais. Clique em **Ativar TURN**. A configuração digitada vale até fechar o aplicativo.
 3. Gere um convite novo ou conecte-se pelo endereço do contato. O diagnóstico mostra `relay` quando o WebRTC seleciona uma rota retransmitida. Durante uma chamada, o app também exibe **Em chamada via TURN** se essa rota for selecionada.
 
-Com um **Circuit Relay v2** configurado, conectar por um endereço que contém `/p2p-circuit/` permite trocar mensagens e sinalizar chamadas sem sincronizar manualmente a troca de códigos. Ative TURN nos dois computadores para liberar a sinalização de chamadas via Circuit Relay. A mídia das chamadas usa WebRTC e pode seguir por rota direta ou TURN.
+Com um **Circuit Relay v2** configurado, conectar por um endereço que contém `/p2p-circuit/` permite trocar mensagens e sinalizar chamadas sem sincronizar manualmente a troca de códigos. Ative TURN nos dois computadores para usar voz e vídeo nessa conversa. Quando a conversa já passa por um relay, a chamada usa TURN para a mídia.
 
 Para configurar TURN ao iniciar o app, use `P2P_TURN_URL`, `P2P_TURN_USERNAME` e `P2P_TURN_PASSWORD`. A URL pode conter uma lista separada por vírgulas. Use credenciais emitidas pelo seu servidor.
 

@@ -656,7 +656,7 @@ async function init() {
     diagnostics,
     displayName,
     showToast,
-    useInvite: peerId => invites.isConnected(peerId),
+    inviteRoute: peerId => invites.route(peerId),
     async sendSignal(peerId, event) {
       if (invites.isConnected(peerId)) return invites.sendSignal(peerId, event);
       const result = await window.secureAPI.invoke("call:signal", { peerId, event });

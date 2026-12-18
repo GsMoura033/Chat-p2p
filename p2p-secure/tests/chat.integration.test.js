@@ -223,9 +223,11 @@ test("conversa por Circuit Relay v2 sem listar o relay como contato", { timeout:
   const invite = { type: "invite", id: randomUUID(), mode: "audio" };
   const blocked = await left.request("call:signal", { peerId: right.info.peerId, event: invite });
   assert.match(blocked.error, /endereço direto/);
+  assert.deepEqual(await left.request("peer:route", { peerId: right.info.peerId }), { relayed: true });
 
   // O endereço direto deve abrir outra conexão, mesmo com um relay já aberto.
   assert.equal((await left.request("peer:connect", { addr: right.direct })).ok, true);
+  assert.deepEqual(await left.request("peer:route", { peerId: right.info.peerId }), { relayed: false });
   assert.deepEqual(await left.request("call:signal", { peerId: right.info.peerId, event: invite }), { ok: true });
   assert.deepEqual(await right.next("call:signal"), { peerId: left.info.peerId, event: invite });
 

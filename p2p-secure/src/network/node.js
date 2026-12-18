@@ -169,6 +169,10 @@ async function recordInviteMessage({ peerId, id, text, outgoing, status }) {
 async function requestData(type, data) {
   switch (type) {
     case "peer:connect": return connect(data.addr);
+    case "peer:route": {
+      const connection = getOpenConnection(peers.getPeerIdObj(data?.peerId));
+      return { relayed: !!connection && !isDirectConnection(connection) };
+    }
     case "call:signal": return signalCall(data.peerId, data.event);
     case "call:allow-relay":
       allowRelayedCalls = data?.enabled === true;
