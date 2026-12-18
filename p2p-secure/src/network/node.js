@@ -2,9 +2,11 @@
 
 const { parentPort } = require("node:worker_threads");
 const { DATA_DIR } = require("../config/paths.js");
-const { createLibp2pNode } = require("./libp2p-factory.js");
+const { environmentTurn } = require("../config/ice.js");
+const { createLibp2pNode, loadPrivateKey } = require("./libp2p-factory.js");
 const { createChatProtocol, MAX_TEXT_LENGTH } = require("./chat-protocol.js");
 const { registerCallProtocol, sendCallSignal, isDirectConnection } = require("./call-protocol.js");
+const { makeCode, readCode } = require("./invite-code.js");
 const { PeerManager } = require("./peer-manager.js");
 const { generateFingerprint } = require("../identity/fingerprint.js");
 const { runRecovery } = require("../persistence/recovery.js");
@@ -15,8 +17,11 @@ const { loadContacts, saveContact, removeContact } = require("../persistence/con
 let node;
 let unlock;
 let stopping = false;
+let allowRelayedCalls = false;
 const peers = new PeerManager();
 const outgoing = new Map();
+const invitePeers = new Set();
+let inviteKey;
 const activeRequests = new Set();
 
 function sendToMain(message) {
@@ -88,7 +93,7 @@ function getOpenConnection(peer, directOnly = false) {
 
 async function signalCall(peerId, event) {
   const peer = peers.getPeerIdObj(peerId);
-  const connection = getOpenConnection(peer, true);
+  const connection = getOpenConnection(peer, !allowRelayedCalls);
   if (!connection) {
     if (getOpenConnection(peer)) throw new Error("Para ligar, conecte-se pelo endereço direto do contato.");
     throw new Error("O contato está offline.");
@@ -143,13 +148,43 @@ function queueMessage(data) {
   });
 }
 
+async function readInvite(code) {
+  const invite = await readCode(code);
+  if (invite.peerId === node.peerId.toString()) throw new Error("Este código foi gerado neste dispositivo.");
+  invitePeers.add(invite.peerId);
+  return { invite };
+}
+
+async function recordInviteMessage({ peerId, id, text, outgoing, status }) {
+  if (!invitePeers.has(peerId) || typeof id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(id) ||
+      typeof text !== "string" || text.length > MAX_TEXT_LENGTH || !text.trim() ||
+      (outgoing && !["sent", "delivered", "failed"].includes(status))) {
+    throw new Error("Mensagem de convite inválida.");
+  }
+  const message = { id, text, ts: Date.now(), from: outgoing ? "me" : peerId, encrypted: true };
+  if (outgoing) message.status = status;
+  return { added: await appendMessage(peerId, message), message };
+}
+
 async function requestData(type, data) {
   switch (type) {
     case "peer:connect": return connect(data.addr);
+    case "peer:route": {
+      const connection = getOpenConnection(peers.getPeerIdObj(data?.peerId));
+      return { relayed: !!connection && !isDirectConnection(connection) };
+    }
     case "call:signal": return signalCall(data.peerId, data.event);
+    case "call:allow-relay":
+      allowRelayedCalls = data?.enabled === true;
+      return { ok: true };
+    case "invite:make":
+      inviteKey ??= await loadPrivateKey(DATA_DIR);
+      return { code: await makeCode(data, inviteKey) };
+    case "invite:read": return readInvite(data.code);
+    case "invite:record": return recordInviteMessage(data);
     case "peers:list": return peers.list();
     case "identity:fingerprint": {
-      if (!peers.has(data.peerId)) throw new Error("Conecte-se ao contato para verificar a identidade.");
+      if (!peers.has(data.peerId) && !invitePeers.has(data.peerId)) throw new Error("Conecte-se ao contato para verificar a identidade.");
       return { fingerprint: generateFingerprint(node.peerId.toString(), data.peerId) };
     }
     case "chat:history": return { messages: await loadHistory(data.peerId) };
@@ -198,10 +233,11 @@ async function start() {
   runRecovery();
   node = await createLibp2pNode();
   await chat.registerProtocol(node);
+  try { allowRelayedCalls = !!environmentTurn(process.env); } catch { /* O app relata a configuração inválida. */ }
   await registerCallProtocol(node, (peerId, event) => {
     if (!peers.has(peerId)) throw new Error("Contato indisponível.");
     emit("call:signal", { peerId, event });
-  });
+  }, () => allowRelayedCalls);
 
   node.addEventListener("peer:disconnect", ({ detail }) => {
     const peerId = detail.toString();
