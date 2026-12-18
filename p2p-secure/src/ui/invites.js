@@ -132,7 +132,7 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
     pending = session;
     // Cada lado usa um prazo local. A validade do convite é conferida por quem o criou.
     session.timer = setTimeout(() => close(session, "O código expirou. Gere um novo convite.", "Convite expirado"), invitationMs);
-    const { config, turnEnabled } = await request("call:ice", true);
+    const { config, turnEnabled } = await request("call:ice", { viaInvite: true });
     session.abort.signal.throwIfAborted();
     session.turnEnabled = turnEnabled;
     if (turnEnabled) diagnostic.note("TURN habilitado para esta tentativa");
@@ -344,6 +344,11 @@ window.createInviteControls = function createInviteControls({ diagnostics, onOpe
       else if (pending?.code) copy.focus();
     },
     isConnected(peerId) { return connections.has(peerId); },
+    async route(peerId) {
+      const session = connections.get(peerId);
+      if (!session) return null;
+      return (await window.webRtcRoute(session.pc)) ?? "unknown";
+    },
     sendMessage,
     async sendSignal(peerId, event) { sendFrame(connections.get(peerId), { type: "call", event }); },
   };

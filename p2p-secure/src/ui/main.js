@@ -157,14 +157,18 @@ ipcMain.handle("turn:set", async (event, data) => {
     return fail(error.message);
   }
 });
-ipcMain.handle("call:ice", (event, inviteMode) => {
+ipcMain.handle("call:ice", async (event, { viaInvite, peerId, inviteViaTurn } = {}) => {
   if (!isAppIPC(event)) return fail("Janela indisponível.");
   try {
     const turn = turnForSession === undefined ? environmentTurn(process.env) : turnForSession;
-    return {
-      config: iceConfiguration(process.env, inviteMode === true || turn ? "stun:stun.l.google.com:19302" : "", turn),
-      turnEnabled: !!turn,
-    };
+    const config = iceConfiguration(process.env, viaInvite === true || turn ? "stun:stun.l.google.com:19302" : "", turn);
+    if (turn && typeof peerId === "string") {
+      const relayed = viaInvite === true
+        ? inviteViaTurn === true
+        : (await request("peer:route", { peerId }))?.relayed;
+      if (relayed) config.iceTransportPolicy = "relay";
+    }
+    return { config, turnEnabled: !!turn };
   } catch (error) {
     return fail(error.message);
   }

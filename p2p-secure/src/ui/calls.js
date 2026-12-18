@@ -1,6 +1,6 @@
 "use strict";
 
-window.createCallControls = function createCallControls({ diagnostics, displayName, showToast, sendSignal, useInvite }) {
+window.createCallControls = function createCallControls({ diagnostics, displayName, showToast, sendSignal, inviteRoute }) {
   const api = window.secureAPI;
   const byId = id => document.getElementById(id);
   const bar = byId("call-panel");
@@ -121,7 +121,12 @@ window.createCallControls = function createCallControls({ diagnostics, displayNa
   }
 
   async function prepare(call) {
-    const result = await api.invoke("call:ice", useInvite(call.peerId));
+    const route = await inviteRoute(call.peerId);
+    const result = await api.invoke("call:ice", {
+      peerId: call.peerId,
+      viaInvite: !!route,
+      inviteViaTurn: route === "turn",
+    });
     if (result?.error) throw new Error(result.error);
     call.abort.signal.throwIfAborted();
 
@@ -147,6 +152,7 @@ window.createCallControls = function createCallControls({ diagnostics, displayNa
     call.local = stream;
     call.turnEnabled = result.turnEnabled;
     if (call.turnEnabled) call.diagnostic.note("TURN habilitado para esta tentativa");
+    if (result.config.iceTransportPolicy === "relay") call.diagnostic.note("Mídia via TURN na conversa retransmitida");
     const pc = new RTCPeerConnection(result.config);
     call.pc = pc;
     call.diagnostic.attach(pc);
